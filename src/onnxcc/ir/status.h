@@ -27,16 +27,20 @@ public:
     }
 
     // Always embeds file:line, so an error message is never empty.
-    // USAGE NOTE: To build messages with context, use std::format at the calling site
-    // Example - Status::error(std::format("shape mismatch at node {}: expected {}", node.name, a.to_string()));
+    // USAGE NOTE: To build formatted messages, use std::format at the calling site,
+    // or use error_with_context() / with_context() to attach contextual labels.
+    // Example: Status::error(std::format("shape mismatch at node {}: expected {}", node.name, a.to_string()));
     static Status error(std::string_view msg, std::source_location loc = std::source_location::current()) {
         return Status(std::format("{}:{}: {}", loc.file_name(), loc.line(), msg));
     }
 
+    // Creates a new error Status with file:line location, prepending a context label (e.g. subsystem or pass name).
     static Status error_with_context(std::string_view context, std::string_view msg, std::source_location loc = std::source_location::current()) {
         return Status(std::format("{}:{}: {}: {}", loc.file_name(), loc.line(), context, msg));
     }
 
+    // Wraps an existing error Status with an additional context label as it bubbles up.
+    // If this status is ok(), returns ok_value() unchanged.
     Status with_context(std::string_view context) const {
         if (ok()) {
             return ok_value();
@@ -55,16 +59,14 @@ public:
         return m_message;
     }
 
+    // Evaluates to true on success and false on error (same as ok()).
+    // Allows idiomatic checks like: if (status) { ... }
     explicit operator bool() const noexcept {
         return ok();
     }
 
     bool operator==(const Status& other) const noexcept {
         return m_message == other.m_message;
-    }
-
-    bool operator!=(const Status& other) const noexcept {
-        return m_message != other.m_message;
     }
 };
 
