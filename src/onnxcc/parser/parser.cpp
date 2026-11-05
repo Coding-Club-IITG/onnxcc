@@ -3,10 +3,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <google/protobuf/message_lite.h>
@@ -45,6 +48,15 @@ const bool kProtobufInit = []() {
 // ── parse_file ──
 
 Status parse_file(std::string_view path, Graph& out) {
+    // A directory opens fine with ifstream on Linux and only throws on read
+    std::error_code ec;
+    const std::filesystem::path p{std::string(path)};
+    if (!std::filesystem::exists(p, ec) || ec) {
+        return Status::error(std::format("cannot open model file '{}': does not exist", path));
+    }
+    if (!std::filesystem::is_regular_file(p, ec) || ec) {
+        return Status::error(std::format("'{}' is not a regular file", path));
+    }
     // Open in binary mode — ONNX files are binary protobuf
     std::ifstream file{std::string(path), std::ios::binary};
     if (!file.is_open()) {
@@ -124,6 +136,14 @@ TensorShape map_shape(const onnx::TensorShapeProto& proto) {
     return shape;
 }
 
+// Copies a typed protobuf field (float_data, int32_data, ...) into raw bytes.
+// Assumes a little-endian host, like ONNX raw_data.
+template <typename T>
+void copy_bytes(const google::protobuf::RepeatedField<T>& src, std::vector<std::uint8_t>& dst) {
+    const auto* p = reinterpret_cast<const std::uint8_t*>(src.data());
+    dst.assign(p, p + src.size() * sizeof(T));
+}
+
 // Converts an ONNX TensorProto (initializer/weight) to our Tensor.
 Status map_initializer(const onnx::TensorProto& proto, Tensor& out) {
     out.name  = proto.name();
@@ -140,15 +160,43 @@ Status map_initializer(const onnx::TensorProto& proto, Tensor& out) {
         out.shape.dims.push_back(d);
     }
 
-    // ONNX stores initializer data either as raw_data (preferred, always binary)
-    // or as typed repeated fields (float_data, int32_data, etc.).
-    // We only handle raw_data here; typed fields are used by older models.
+    // ONNX stores initializer data either as raw_data or in a typed field
+    // (float_data, int32_data, ...). onnx.helper.make_tensor writes typed fields unless raw=True.
     if (proto.has_raw_data()) {
         const std::string& raw = proto.raw_data();
         out.data.assign(
             reinterpret_cast<const std::uint8_t*>(raw.data()),
             reinterpret_cast<const std::uint8_t*>(raw.data()) + raw.size()
         );
+    } else if (out.dtype == DataType::FLOAT32 && proto.float_data_size() > 0) {
+        copy_bytes(proto.float_data(), out.data);
+    } else if (out.dtype == DataType::INT32 && proto.int32_data_size() > 0) {
+        copy_bytes(proto.int32_data(), out.data);
+    } else if (out.dtype == DataType::INT64 && proto.int64_data_size() > 0) {
+        copy_bytes(proto.int64_data(), out.data);
+    } else if (out.dtype == DataType::FLOAT64 && proto.double_data_size() > 0) {
+        copy_bytes(proto.double_data(), out.data);
+    } else if (out.dtype == DataType::BOOL && proto.int32_data_size() > 0) {
+        // ONNX stores bool in int32_data, one int per element
+        for (const int v : proto.int32_data()) out.data.push_back(v ? 1 : 0);
+    }
+
+    // The data must match the shape, otherwise later code reads out of bounds
+    // num_bytes throws on a dynamic shape, so reject that first.
+    if (out.shape.is_dynamic()) {
+        return Status::error(std::format("initializer '{}' has a dynamic shape", proto.name()));
+    }
+    std::size_t expected = 0;
+    try {
+        expected = out.shape.num_bytes(out.dtype);
+    } catch (const std::overflow_error&) {
+        return Status::error(std::format("initializer '{}' has a shape too large", proto.name()));
+    }
+    if (out.data.size() != expected) {
+        return Status::error(std::format(
+            "initializer '{}' has {} bytes of data but its shape needs {}",
+            proto.name(), out.data.size(), expected
+        ));
     }
 
     out.is_initializer = true;
@@ -173,35 +221,50 @@ Tensor map_value_info(const onnx::ValueInfoProto& proto) {
 }
 
 // Converts an ONNX AttributeProto to our Attribute variant.
-// Returns std::nullopt for attribute types we do not support yet.
-std::optional<Attribute> map_attribute(const onnx::AttributeProto& proto) {
+// Unsupported types return an error so that no data is dropped silently.
+Status map_attribute(const onnx::AttributeProto& proto, Attribute& out) {
     switch (proto.type()) {
         case onnx::AttributeProto::INT:
-            return Attribute{proto.i()};
+            out = Attribute{proto.i()};
+            return Status::ok_value();
         case onnx::AttributeProto::FLOAT:
-            return Attribute{proto.f()};
+            out = Attribute{proto.f()};
+            return Status::ok_value();
         case onnx::AttributeProto::STRING:
-            return Attribute{proto.s()};
+            out = Attribute{proto.s()};
+            return Status::ok_value();
         case onnx::AttributeProto::INTS:
-            return Attribute{std::vector<std::int64_t>{
+            out = Attribute{std::vector<std::int64_t>{
                 proto.ints().begin(), proto.ints().end()
             }};
+            return Status::ok_value();
         case onnx::AttributeProto::FLOATS:
-            return Attribute{std::vector<float>{
+            out = Attribute{std::vector<float>{
                 proto.floats().begin(), proto.floats().end()
             }};
+            return Status::ok_value();
+        case onnx::AttributeProto::TENSOR: {
+            // Constant nodes keep their value here
+            Tensor t;
+            Status s = map_initializer(proto.t(), t);
+            if (!s.ok()) return s;
+            t.is_initializer = false;  // a constant attribute, not a graph initializer
+            out = Attribute{std::move(t)};
+            return Status::ok_value();
+        }
         default:
-            // TENSOR, GRAPH, SPARSE_TENSOR etc. are not supported yet
-            return std::nullopt;
+            // GRAPH, SPARSE_TENSOR etc. are not supported yet
+            return Status::error(std::format(
+                "attribute '{}' has unsupported type {}",
+                proto.name(), static_cast<int>(proto.type())
+            ));
     }
 }
 
 // Converts an ONNX NodeProto to our Node.
 // Auto-generates a name if the ONNX file omits it,node.h guarantees
 // the name field is always non-empty.
-Node map_node(const onnx::NodeProto& proto, int index) {
-    Node node;
-
+Status map_node(const onnx::NodeProto& proto, int index, Node& node) {
     node.name    = proto.name().empty()
                        ? std::format("node_{}", index)
                        : proto.name();
@@ -210,15 +273,17 @@ Node map_node(const onnx::NodeProto& proto, int index) {
     for (const auto& in  : proto.input())  node.inputs.push_back(in);
     for (const auto& out : proto.output()) node.outputs.push_back(out);
 
-    // Map each attribute; silently skip unsupported types
+    // Map each attribute; an unsupported type is an error, not silently dropped
     for (const auto& attr_proto : proto.attribute()) {
-        auto maybe = map_attribute(attr_proto);
-        if (maybe.has_value()) {
-            node.attributes.emplace(attr_proto.name(), std::move(*maybe));
+        Attribute attr;
+        Status s = map_attribute(attr_proto, attr);
+        if (!s.ok()) {
+            return s.with_context(std::format("node '{}' ({})", node.name, node.op_type));
         }
+        node.attributes.emplace(attr_proto.name(), std::move(attr));
     }
 
-    return node;
+    return Status::ok_value();
 }
 
 } 
@@ -237,11 +302,17 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
     // Read the opset version from the empty-string domain (the standard
     // ONNX domain). Do NOT use opset_import(0),index order is not
     // guaranteed. Both "" and "ai.onnx" refer to the standard domain.
+    bool found_opset = false;
     for (const auto& opset : model.opset_import()) {
         if (opset.domain().empty() || opset.domain() == "ai.onnx") {
             out.opset_version = opset.version();
+            found_opset = true;
             break;
         }
+    }
+    // Without a default-domain opset the version would stay 0, which does not exist
+    if (!found_opset) {
+        return Status::error("model has no opset for the default ONNX domain");
     }
 
     const onnx::GraphProto& graph = model.graph();
@@ -260,7 +331,10 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
 
     int index = 0;
     for (const auto& node_proto : graph.node()) {
-        out.nodes.push_back(map_node(node_proto, index++));
+        Node node;
+        Status s = map_node(node_proto, index++, node);
+        if (!s.ok()) return s;
+        out.nodes.push_back(std::move(node));
     }
 
     return Status::ok_value();

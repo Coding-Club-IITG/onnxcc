@@ -5,10 +5,12 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "onnxcc/ir/graph.h"
 #include "onnxcc/ir/status.h"
+#include "onnxcc/ir/tensor_shape.h"
 #include "onnxcc/parser/parser.h"
 
 using onnxcc::Graph;
@@ -19,8 +21,8 @@ namespace {
 // ── Helpers ────
 
 // Writes bytes to a temp file and returns its path
-std::filesystem::path write_temp_file(const std::vector<std::uint8_t>& bytes) {
-    auto path = std::filesystem::temp_directory_path() / "onnxcc_test_parser.bin";
+std::filesystem::path write_temp_file(const std::string& name,const std::vector<std::uint8_t>& bytes) {
+    auto path = std::filesystem::temp_directory_path() / name;
     std::ofstream f(path, std::ios::binary);
     f.write(reinterpret_cast<const char*>(bytes.data()), 
             static_cast<std::streamsize>(bytes.size()));
@@ -37,11 +39,35 @@ TEST(Parser, MissingFileReturnsError) {
     EXPECT_NE(std::string::npos, s.message().find("does_not_exist.onnx"));
 }
 
-// A directory path must return an error, not crash
+// A directory path must return an error that names the problem, not crash
 TEST(Parser, DirectoryPathReturnsError) {
     Graph g;
-    Status s = onnxcc::parser::parse_file("/tmp", g);
+    Status s = onnxcc::parser::parse_file(
+        std::filesystem::temp_directory_path().string(), g);
     EXPECT_FALSE(s.ok());
+    EXPECT_NE(std::string::npos, s.message().find("not a regular file"));
+}
+
+// A valid model must load completely: structure, opset and every weight's bytes
+TEST(Parser, ParsesMlpFixture) {
+    const auto model = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
+    if (!std::filesystem::exists(model)) {
+        GTEST_SKIP() << "run scripts/generate_test_models.py first: " << model;
+    }
+
+    Graph g;
+    Status s = onnxcc::parser::parse_file(model.string(), g);
+    ASSERT_TRUE(s.ok()) << s.message();
+
+    EXPECT_EQ(6u, g.nodes.size());
+    EXPECT_EQ(4u, g.initializers.size());
+    EXPECT_EQ(13, g.opset_version);
+
+    // Weights are stored in float_data in this fixture; they must not come out empty
+    for (const auto& t : g.initializers) {
+        EXPECT_FALSE(t.data.empty()) << t.name;
+        EXPECT_EQ(t.shape.num_bytes(t.dtype), t.data.size()) << t.name;
+    }
 }
 
 // ── parse_bytes tests ────
@@ -78,7 +104,7 @@ TEST(Parser, TruncatedBytesReturnsError) {
 
 // A zero byte file on disk must not crash
 TEST(Parser, ZeroByteFileReturnsError) {
-    auto path = write_temp_file({});
+    auto path = write_temp_file("onnxcc_zero_byte.bin", {});
     Graph g;
     Status s = onnxcc::parser::parse_file(path.string(), g);
     EXPECT_FALSE(s.ok());
@@ -87,7 +113,7 @@ TEST(Parser, ZeroByteFileReturnsError) {
 
 // A file with random junk bytes must not crash  
 TEST(Parser, JunkFileReturnsError) {
-    auto path = write_temp_file({0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF});
+    auto path = write_temp_file("onnxcc_junk.bin", {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF});
     Graph g;
     Status s = onnxcc::parser::parse_file(path.string(), g);
     EXPECT_FALSE(s.ok());

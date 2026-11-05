@@ -14,7 +14,7 @@ namespace onnxcc::parser {
 //   - the file does not exist (path is included in the error message)
 //   - the file is not a regular file (e.g. a directory)
 //   - the bytes are not a valid ONNX model
-//   - the model uses an unsupported opset or data type
+//   - the model has no opset for the default domain, or uses an unsupported data type
 Status parse_file(std::string_view path, Graph& out);
 
 // Reads an ONNX model from raw bytes already in memory.
