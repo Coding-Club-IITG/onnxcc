@@ -19,6 +19,10 @@ target_link_libraries(unit_tests
     PRIVATE
         onnxcc_lib
         GTest::gtest_main
+        # test_parser.cpp builds ModelProto objects in memory to craft models that
+        # onnx.helper would never produce, so it needs the ONNX protobuf headers
+        onnx_proto
+        protobuf::libprotobuf
 )
 
 # Make the directory path available to the executable as a preprocessor macro because ctest runs from build/ while relative paths are relative to source dir
