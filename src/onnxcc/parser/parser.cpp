@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 #include <google/protobuf/message_lite.h>
@@ -318,7 +319,16 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
     const onnx::GraphProto& graph = model.graph();
     out.name = graph.name();
 
-    for (const auto& vi   : graph.input())      out.inputs.push_back(map_value_info(vi));
+    // Older exporters (ir_version < 4) list every weight in graph.input as well as in
+    // graph.initializer. A name that is an initializer is a constant, not something the
+    // caller supplies at run time, so it is kept only in Graph::initializers.
+    std::unordered_set<std::string> initializer_names;
+    for (const auto& init : graph.initializer()) initializer_names.insert(init.name());
+
+    for (const auto& vi : graph.input()) {
+        if (initializer_names.contains(vi.name())) continue;
+        out.inputs.push_back(map_value_info(vi));
+    }
     for (const auto& vi   : graph.output())     out.outputs.push_back(map_value_info(vi));
     for (const auto& vi   : graph.value_info()) out.value_info.push_back(map_value_info(vi));
 
