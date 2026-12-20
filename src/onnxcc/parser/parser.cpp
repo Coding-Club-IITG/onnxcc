@@ -3,14 +3,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <google/protobuf/message_lite.h>
@@ -48,15 +51,27 @@ const bool kProtobufInit = []() {
 
 // ── parse_file ──
 
-Status parse_file(std::string_view path, Graph& out) {
-    // A directory opens fine with ifstream on Linux and only throws on read
+// The one place that decides whether a path can be read as a model. The CLI calls this too,
+// so both report a bad path in the same words.
+Status check_model_file(std::string_view path) {
+    // non-throwing overloads, so an unreadable parent dir reports instead of aborting
     std::error_code ec;
     const std::filesystem::path p{std::string(path)};
     if (!std::filesystem::exists(p, ec) || ec) {
-        return Status::error(std::format("cannot open model file '{}': does not exist", path));
+        return Status::error(std::format("model file '{}' does not exist", path));
     }
+    // exists() is also true for dirs, devices and fifos (named pipes, where a read waits
+    // for whoever writes), so a fifo would hang the parser instead of failing. A directory
+    // also opens fine with ifstream on Linux and only throws on read
     if (!std::filesystem::is_regular_file(p, ec) || ec) {
         return Status::error(std::format("'{}' is not a regular file", path));
+    }
+    return Status::ok_value();
+}
+
+Status parse_file(std::string_view path, Graph& out, std::vector<std::string>* warnings) {
+    if (const Status path_status = check_model_file(path); !path_status.ok()) {
+        return path_status;
     }
     // Open in binary mode — ONNX files are binary protobuf
     std::ifstream file{std::string(path), std::ios::binary};
@@ -79,16 +94,21 @@ Status parse_file(std::string_view path, Graph& out) {
             reinterpret_cast<const std::byte*>(buffer.data()),
             buffer.size()
         },
-        out
+        out,
+        warnings
     );
 }
 
 // ── parse_bytes ──
 
-Status parse_bytes(std::span<const std::byte> bytes, Graph& out) {
+Status parse_bytes(std::span<const std::byte> bytes, Graph& out, std::vector<std::string>* warnings) {
     // An empty span is not a valid ONNX model
     if (bytes.empty()) {
         return Status::error("model is empty (zero bytes)");
+    }
+
+    if (const Status size_status = internal::check_model_size(bytes.size()); !size_status.ok()) {
+        return size_status;
     }
 
     onnx::ModelProto model;
@@ -100,7 +120,7 @@ Status parse_bytes(std::span<const std::byte> bytes, Graph& out) {
         return Status::error("failed to parse bytes as a valid ONNX model");
     }
 
-    return internal::model_to_graph(&model, out);
+    return internal::model_to_graph(model, out, warnings);
 }
 
 } 
@@ -262,14 +282,30 @@ Status map_attribute(const onnx::AttributeProto& proto, Attribute& out) {
     }
 }
 
+// Name for a node the ONNX file left unnamed: "<op_type>_<index>", e.g. "Relu_3".
+// node.h guarantees the name is non-empty and diagnostics rely on it being unique, so if
+// a real node already has that name a counter is added until the name is free.
+// used_names holds every name in the graph, and receives the one chosen here.
+std::string make_unnamed_node_name(const std::string& op_type, int index,
+                                   std::unordered_set<std::string>& used_names) {
+    const std::string base = std::format("{}_{}", op_type, index);
+    std::string name = base;
+    for (int attempt = 1; used_names.contains(name); ++attempt) {
+        name = std::format("{}_{}", base, attempt);
+    }
+    used_names.insert(name);
+    return name;
+}
+
 // Converts an ONNX NodeProto to our Node.
-// Auto-generates a name if the ONNX file omits it,node.h guarantees
+// Auto-generates a name if the ONNX file omits it, node.h guarantees
 // the name field is always non-empty.
-Status map_node(const onnx::NodeProto& proto, int index, Node& node) {
-    node.name    = proto.name().empty()
-                       ? std::format("node_{}", index)
-                       : proto.name();
+Status map_node(const onnx::NodeProto& proto, int index,
+                std::unordered_set<std::string>& used_names, Node& node) {
     node.op_type = proto.op_type();
+    node.name    = proto.name().empty()
+                       ? make_unnamed_node_name(node.op_type, index, used_names)
+                       : proto.name();
 
     for (const auto& in  : proto.input())  node.inputs.push_back(in);
     for (const auto& out : proto.output()) node.outputs.push_back(out);
@@ -289,16 +325,60 @@ Status map_node(const onnx::NodeProto& proto, int index, Node& node) {
 
 } 
 
+// ── check_model_size ──
+
+// ParseFromArray takes an int, so a bigger buffer would be cut or wrap to a negative size.
+// Protobuf cannot parse a message over 2 GiB anyway, such models keep their weights in
+// external data files, which are not supported yet
+Status check_model_size(std::size_t bytes) {
+    if (bytes > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return Status::error(std::format(
+            "model is too large ({} bytes): protobuf cannot parse more than 2 GiB at once, "
+            "models with external data files are not supported yet",
+            bytes
+        ));
+    }
+    return Status::ok_value();
+}
+
 // ── model_to_graph ──
 
-Status model_to_graph(const void* model_proto_ptr, Graph& out) {
-    const auto& model = *static_cast<const onnx::ModelProto*>(model_proto_ptr);
+namespace {
+
+// The opset range onnxcc is tested against. Outside it a model may still work, so it only warns.
+constexpr std::int64_t kMinTestedOpset = 13;
+constexpr std::int64_t kMaxTestedOpset = 21;
+
+}  // namespace
+
+Status model_to_graph(const onnx::ModelProto& model, Graph& out, std::vector<std::string>* warnings) {
+    // The parser never prints. Findings that do not stop the parse go back to the caller,
+    // which decides where they are shown (the CLI writes them to stderr)
+    const auto warn = [warnings](std::string message) {
+        if (warnings != nullptr) {
+            warnings->push_back(std::move(message));
+        }
+    };
 
     if (!model.has_graph()) {
         return Status::error("ONNX model has no graph");
     }
 
-    out.ir_version = model.ir_version();
+    // Everything is built in this local graph and moved into out at the end, so a parse
+    // that fails partway leaves the caller's graph exactly as it was
+    Graph result;
+
+    // A missing ir_version reads as 0, which is not a valid ONNX model
+    if (model.ir_version() <= 0) {
+        return Status::error("model has no ir_version (missing or 0), this is not a valid ONNX model");
+    }
+    result.ir_version = model.ir_version();
+    // Unknown protobuf fields are ignored safely, and real problems fail later with
+    // precise errors, so a newer ir_version is only a warning
+    if (model.ir_version() > static_cast<std::int64_t>(onnx::IR_VERSION)) {
+        warn(std::format("model ir_version {} is newer than {}, the version this onnxcc was built against",
+                         model.ir_version(), static_cast<std::int64_t>(onnx::IR_VERSION)));
+    }
 
     // Read the opset version from the empty-string domain (the standard
     // ONNX domain). Do NOT use opset_import(0),index order is not
@@ -306,7 +386,7 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
     bool found_opset = false;
     for (const auto& opset : model.opset_import()) {
         if (opset.domain().empty() || opset.domain() == "ai.onnx") {
-            out.opset_version = opset.version();
+            result.opset_version = opset.version();
             found_opset = true;
             break;
         }
@@ -315,9 +395,15 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
     if (!found_opset) {
         return Status::error("model has no opset for the default ONNX domain");
     }
+    // Only some operators changed meaning at opset 13, so an older model is not rejected here.
+    // Each operator's validate step rejects what it cannot handle
+    if (result.opset_version < kMinTestedOpset || result.opset_version > kMaxTestedOpset) {
+        warn(std::format("model uses opset {}; onnxcc is tested with {}-{}",
+                         result.opset_version, kMinTestedOpset, kMaxTestedOpset));
+    }
 
     const onnx::GraphProto& graph = model.graph();
-    out.name = graph.name();
+    result.name = graph.name();
 
     // Older exporters (ir_version < 4) list every weight in graph.input as well as in
     // graph.initializer. A name that is an initializer is a constant, not something the
@@ -327,27 +413,36 @@ Status model_to_graph(const void* model_proto_ptr, Graph& out) {
 
     for (const auto& vi : graph.input()) {
         if (initializer_names.contains(vi.name())) continue;
-        out.inputs.push_back(map_value_info(vi));
+        result.inputs.push_back(map_value_info(vi));
     }
-    for (const auto& vi   : graph.output())     out.outputs.push_back(map_value_info(vi));
-    for (const auto& vi   : graph.value_info()) out.value_info.push_back(map_value_info(vi));
+    for (const auto& vi   : graph.output())     result.outputs.push_back(map_value_info(vi));
+    for (const auto& vi   : graph.value_info()) result.value_info.push_back(map_value_info(vi));
 
     for (const auto& init : graph.initializer()) {
         Tensor t;
         Status s = map_initializer(init, t);
         if (!s.ok()) return s;
-        out.initializers.push_back(std::move(t));
+        result.initializers.push_back(std::move(t));
+    }
+
+    // Collect the real names first, so a generated name never takes one a later node already has
+    std::unordered_set<std::string> used_names;
+    for (const auto& node_proto : graph.node()) {
+        if (!node_proto.name().empty()) {
+            used_names.insert(node_proto.name());
+        }
     }
 
     int index = 0;
     for (const auto& node_proto : graph.node()) {
         Node node;
-        Status s = map_node(node_proto, index++, node);
+        Status s = map_node(node_proto, index++, used_names, node);
         if (!s.ok()) return s;
-        out.nodes.push_back(std::move(node));
+        result.nodes.push_back(std::move(node));
     }
 
+    out = std::move(result);
     return Status::ok_value();
 }
 
-} 
+}

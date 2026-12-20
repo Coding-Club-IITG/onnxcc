@@ -1,9 +1,10 @@
 #include "onnxcc/cli/dump_command.h"
 
 #include <filesystem>
-#include <format>
 #include <ostream>
+#include <string>
 #include <system_error>
+#include <vector>
 
 #include "onnxcc/cli/exit_codes.h"
 #include "onnxcc/ir/graph.h"
@@ -15,17 +16,8 @@
 namespace onnxcc::cli {
 
     Status validate_model_path(const std::filesystem::path& model) {
-        // non-throwing overloads, so an unreadable parent dir reports instead of aborting
-        std::error_code ec;
-        if (!std::filesystem::exists(model, ec) || ec) {
-            return Status::error(std::format("model file '{}' does not exist", model.string()));
-        }
-        // exists() is also true for dirs, devices and fifos (named pipes, where a read waits
-        // for whoever writes), so a fifo would hang the parser instead of failing
-        if (!std::filesystem::is_regular_file(model, ec) || ec) {
-            return Status::error(std::format("'{}' is not a regular file", model.string()));
-        }
-        return Status::ok_value();
+        // the checks live in the parser, so the CLI and parse_file report a bad path the same way
+        return parser::check_model_file(model.string());
     }
 
     int run_dump(const DumpOptions& options, std::ostream& out, std::ostream& err) {
@@ -50,7 +42,12 @@ namespace onnxcc::cli {
 
         if (options.show_graph) {
             Graph graph;
-            const Status parse_status = parser::parse_file(options.model, graph);
+            std::vector<std::string> warnings;
+            const Status parse_status = parser::parse_file(options.model, graph, &warnings);
+            // stderr, so that stdout stays clean for the graph itself
+            for (const std::string& warning : warnings) {
+                err << "onnxcc dump: warning: " << warning << "\n";
+            }
             if (!parse_status.ok()) {
                 err << "onnxcc dump: error: " << parse_status.message() << "\n";
                 return kExitFailure;
