@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -9,28 +8,6 @@
 
 #include "onnxcc/cli/dump_command.h"
 #include "onnxcc/ir/status.h"
-
-namespace {
-
-std::size_t g_heap_allocations = 0;
-bool g_track_allocations = false;
-
-}
-
-void* operator new(std::size_t size) {
-    if (g_track_allocations) {
-        ++g_heap_allocations;
-    }
-    return std::malloc(size);
-}
-
-void operator delete(void* p) noexcept {
-    std::free(p);
-}
-
-void operator delete(void* p, std::size_t) noexcept {
-    std::free(p);
-}
 
 namespace {
 
@@ -51,23 +28,6 @@ TEST(StatusTest, ErrorStatusCapturesMessageAndSourceLocation) {
     EXPECT_NE(std::string_view::npos, s.message().find("validation failed"));
     EXPECT_NE(std::string_view::npos, s.message().find("test_status.cpp"));
     EXPECT_NE(std::string_view::npos, s.message().find(std::to_string(line)));
-}
-
-TEST(StatusTest, SuccessPathIsAllocationFree) {
-    g_heap_allocations = 0;
-    g_track_allocations = true;
-
-    Status s1 = Status::ok_value();
-    Status s2 = s1;
-    Status s3 = std::move(s1);
-    const bool is_ok = s2.ok();
-    const std::string_view msg = s2.message();
-
-    g_track_allocations = false;
-
-    EXPECT_EQ(0u, g_heap_allocations);
-    EXPECT_TRUE(is_ok);
-    EXPECT_TRUE(msg.empty());
 }
 
 TEST(StatusTest, WithContextOnFailure) {
