@@ -53,9 +53,10 @@ TEST(Parser, DirectoryPathReturnsError) {
 // A valid model must load completely: structure, opset and every weight's bytes
 TEST(Parser, ParsesMlpFixture) {
     const auto model = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
-    if (!std::filesystem::exists(model)) {
-        GTEST_SKIP() << "run scripts/generate_test_models.py first: " << model;
-    }
+    // a missing fixture must fail, not skip: a skip made this test silently never run in CI
+    ASSERT_TRUE(std::filesystem::exists(model))
+        << "Required ONNX fixture missing: " << model
+        << " (run: python scripts/generate_test_models.py)";
 
     Graph g;
     Status s = onnxcc::parser::parse_file(model.string(), g);
