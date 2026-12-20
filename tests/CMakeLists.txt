@@ -7,6 +7,7 @@ add_executable(unit_tests
     unit/test_attribute.cpp
     unit/test_datatype.cpp
     unit/test_graph.cpp
+    unit/test_graph_printer.cpp
     unit/test_tensor_shape.cpp
     unit/test_tensor_view.cpp
     unit/test_status.cpp
@@ -29,13 +30,29 @@ target_link_libraries(unit_tests
 target_compile_definitions(unit_tests
     PRIVATE
         ONNXCC_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-) 
+)
+
+# test_status_alloc.cpp replaces the global operator new to count allocations.
+# A replacement applies to the whole program, so it gets its own executable
+# instead of changing the allocator for every test in unit_tests.
+add_executable(status_alloc_tests
+    unit/test_status_alloc.cpp
+)
+
+target_link_libraries(status_alloc_tests
+    PRIVATE
+        onnxcc_lib
+        GTest::gtest_main
+)
+
 
 include(GoogleTest)
 # run the exe in background and discover all the tests in the unit_tests executable and register them with CTest. 
 gtest_discover_tests(unit_tests)
+gtest_discover_tests(status_alloc_tests)
 
 target_compile_options(unit_tests PRIVATE ${ONNXCC_WARNINGS})
+target_compile_options(status_alloc_tests PRIVATE ${ONNXCC_WARNINGS} ${ONNXCC_SANITIZER_FLAGS})
 
 # GLOB_RECURSE recurses the folders to find all the headers files and CONFIGURE_DEPENDS watch the folders if any .h file is added or removed
 file(GLOB_RECURSE ONNXCC_PUBLIC_HEADERS CONFIGURE_DEPENDS

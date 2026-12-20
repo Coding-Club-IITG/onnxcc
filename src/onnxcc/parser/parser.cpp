@@ -107,15 +107,8 @@ Status parse_bytes(std::span<const std::byte> bytes, Graph& out, std::vector<std
         return Status::error("model is empty (zero bytes)");
     }
 
-    // ParseFromArray takes an int, so a bigger buffer would be cut or wrap to a negative size.
-    // Protobuf cannot parse a message over 2 GiB anyway, such models keep their weights in
-    // external data files, which are not supported yet
-    if (bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        return Status::error(std::format(
-            "model is too large ({} bytes): protobuf cannot parse more than 2 GiB at once, "
-            "models with external data files are not supported yet",
-            bytes.size()
-        ));
+    if (const Status size_status = internal::check_model_size(bytes.size()); !size_status.ok()) {
+        return size_status;
     }
 
     onnx::ModelProto model;
@@ -332,6 +325,22 @@ Status map_node(const onnx::NodeProto& proto, int index,
 
 } 
 
+// ── check_model_size ──
+
+// ParseFromArray takes an int, so a bigger buffer would be cut or wrap to a negative size.
+// Protobuf cannot parse a message over 2 GiB anyway, such models keep their weights in
+// external data files, which are not supported yet
+Status check_model_size(std::size_t bytes) {
+    if (bytes > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return Status::error(std::format(
+            "model is too large ({} bytes): protobuf cannot parse more than 2 GiB at once, "
+            "models with external data files are not supported yet",
+            bytes
+        ));
+    }
+    return Status::ok_value();
+}
+
 // ── model_to_graph ──
 
 namespace {
@@ -396,7 +405,16 @@ Status model_to_graph(const onnx::ModelProto& model, Graph& out, std::vector<std
     const onnx::GraphProto& graph = model.graph();
     result.name = graph.name();
 
-    for (const auto& vi   : graph.input())      result.inputs.push_back(map_value_info(vi));
+    // Older exporters (ir_version < 4) list every weight in graph.input as well as in
+    // graph.initializer. A name that is an initializer is a constant, not something the
+    // caller supplies at run time, so it is kept only in Graph::initializers.
+    std::unordered_set<std::string> initializer_names;
+    for (const auto& init : graph.initializer()) initializer_names.insert(init.name());
+
+    for (const auto& vi : graph.input()) {
+        if (initializer_names.contains(vi.name())) continue;
+        result.inputs.push_back(map_value_info(vi));
+    }
     for (const auto& vi   : graph.output())     result.outputs.push_back(map_value_info(vi));
     for (const auto& vi   : graph.value_info()) result.value_info.push_back(map_value_info(vi));
 

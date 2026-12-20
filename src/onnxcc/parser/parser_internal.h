@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,10 @@ class ModelProto;
 }
 
 namespace onnxcc::parser::internal {
+
+// Error Status if a model of this many bytes is too large to parse (over INT_MAX).
+// Separate from parse_bytes so the limit can be tested without a 2 GiB buffer.
+Status check_model_size(std::size_t bytes);
 
 // Converts a decoded protobuf ModelProto into the Graph IR.
 // Returns an error Status if:

@@ -7,15 +7,19 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include <onnx/onnx_pb.h>
 
+#include "onnxcc/cli/cli.h"
+#include "onnxcc/cli/exit_codes.h"
 #include "onnxcc/ir/graph.h"
 #include "onnxcc/ir/status.h"
 #include "onnxcc/ir/tensor_shape.h"
 #include "onnxcc/parser/parser.h"
+#include "onnxcc/parser/parser_internal.h"
 
 using onnxcc::Graph;
 using onnxcc::Status;
@@ -55,9 +59,10 @@ TEST(Parser, DirectoryPathReturnsError) {
 // A valid model must load completely: structure, opset and every weight's bytes
 TEST(Parser, ParsesMlpFixture) {
     const auto model = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
-    if (!std::filesystem::exists(model)) {
-        GTEST_SKIP() << "run scripts/generate_test_models.py first: " << model;
-    }
+    // a missing fixture must fail, not skip: a skip made this test silently never run in CI
+    ASSERT_TRUE(std::filesystem::exists(model))
+        << "Required ONNX fixture missing: " << model
+        << " (run: python scripts/generate_test_models.py)";
 
     Graph g;
     Status s = onnxcc::parser::parse_file(model.string(), g);
@@ -72,6 +77,77 @@ TEST(Parser, ParsesMlpFixture) {
         EXPECT_FALSE(t.data.empty()) << t.name;
         EXPECT_EQ(t.shape.num_bytes(t.dtype), t.data.size()) << t.name;
     }
+}
+
+// ── initializers that are also listed as graph inputs (ir_version < 4) ────
+
+// Builds a tiny model Y = MatMul(x, w) the way an old exporter did: the weight "w" is
+// listed in graph.input AND graph.initializer. Built in memory because onnx.helper
+// (and so our mlp.onnx fixture) does not list weights as inputs.
+std::vector<std::byte> old_style_model_bytes(bool weight_also_in_inputs) {
+    onnx::ModelProto model;
+    model.set_ir_version(3);
+    model.add_opset_import()->set_version(13);
+
+    onnx::GraphProto* graph = model.mutable_graph();
+    graph->set_name("old_style");
+
+    auto add_float_input = [&](const char* name, std::int64_t d0, std::int64_t d1) {
+        onnx::ValueInfoProto* vi = graph->add_input();
+        vi->set_name(name);
+        onnx::TypeProto_Tensor* tt = vi->mutable_type()->mutable_tensor_type();
+        tt->set_elem_type(onnx::TensorProto::FLOAT);
+        tt->mutable_shape()->add_dim()->set_dim_value(d0);
+        tt->mutable_shape()->add_dim()->set_dim_value(d1);
+    };
+    add_float_input("x", 1, 2);
+    if (weight_also_in_inputs) add_float_input("w", 2, 2);
+
+    onnx::TensorProto* w = graph->add_initializer();
+    w->set_name("w");
+    w->set_data_type(onnx::TensorProto::FLOAT);
+    w->add_dims(2);
+    w->add_dims(2);
+    for (float v : {1.0f, 2.0f, 3.0f, 4.0f}) w->add_float_data(v);
+
+    onnx::NodeProto* node = graph->add_node();
+    node->set_op_type("MatMul");
+    node->add_input("x");
+    node->add_input("w");
+    node->add_output("y");
+
+    graph->add_output()->set_name("y");
+
+    const std::string text = model.SerializeAsString();
+    const auto* begin = reinterpret_cast<const std::byte*>(text.data());
+    return std::vector<std::byte>(begin, begin + text.size());
+}
+
+// A weight listed in both graph.input and graph.initializer is a constant, so only the
+// real runtime input "x" may remain in Graph::inputs
+TEST(Parser, InitializerListedAsInputIsNotARuntimeInput) {
+    Graph g;
+    Status s = onnxcc::parser::parse_bytes(old_style_model_bytes(true), g);
+    ASSERT_TRUE(s.ok()) << s.message();
+
+    ASSERT_EQ(1u, g.inputs.size());
+    EXPECT_EQ("x", g.inputs[0].name);
+
+    // the weight is still there, with its data, as an initializer
+    ASSERT_EQ(1u, g.initializers.size());
+    EXPECT_EQ("w", g.initializers[0].name);
+    EXPECT_EQ(16u, g.initializers[0].data.size());
+}
+
+// Newer models that list only the real input must behave the same way
+TEST(Parser, ModelWithoutWeightsInInputsKeepsItsInputs) {
+    Graph g;
+    Status s = onnxcc::parser::parse_bytes(old_style_model_bytes(false), g);
+    ASSERT_TRUE(s.ok()) << s.message();
+
+    ASSERT_EQ(1u, g.inputs.size());
+    EXPECT_EQ("x", g.inputs[0].name);
+    EXPECT_EQ(1u, g.initializers.size());
 }
 
 // ── parse_bytes tests ────
@@ -285,17 +361,13 @@ TEST(Parser, FailedParseLeavesOutUntouched) {
 
 // ── size limit ────
 
-// ParseFromArray takes an int, so a span over INT_MAX bytes has to be refused before it is read
-TEST(Parser, InputLargerThanIntMaxIsRejected) {
-    if constexpr (sizeof(std::size_t) < 8) {
-        GTEST_SKIP() << "size_t cannot hold more than INT_MAX + 1 here";
-    }
-    // the span only claims the size, the check fails before any byte is read
-    static const std::byte dummy{0};
-    const std::span<const std::byte> huge(&dummy, static_cast<std::size_t>(INT_MAX) + 1);
+// ParseFromArray takes an int. The limit is checked on the number alone, building a span
+// that claims more memory than exists would be undefined behaviour
+TEST(Parser, ModelSizeLimitIsIntMax) {
+    const auto limit = static_cast<std::size_t>(INT_MAX);
+    EXPECT_TRUE(onnxcc::parser::internal::check_model_size(limit).ok());
 
-    Graph g;
-    Status s = onnxcc::parser::parse_bytes(huge, g);
+    const Status s = onnxcc::parser::internal::check_model_size(limit + 1);
     EXPECT_FALSE(s.ok());
     EXPECT_NE(std::string::npos, s.message().find("too large"));
 }
@@ -354,6 +426,25 @@ TEST(Parser, NewerIrVersionWarnsButParses) {
 TEST(Parser, WarningsAreOptional) {
     Graph g;
     EXPECT_TRUE(onnxcc::parser::parse_bytes(to_bytes(empty_model(8, 11)), g).ok());
+}
+
+// ── warnings on the command line ────
+
+TEST(Parser, DumpShowGraphPrintsWarningsToStderr) {
+    const auto bytes = to_bytes(empty_model(8, 11));
+    const auto path = std::filesystem::temp_directory_path() / "onnxcc_old_opset.onnx";
+    std::ofstream(path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+
+    std::ostringstream out;
+    std::ostringstream err;
+    const std::string model = path.string();
+    const char* argv[] = {"onnxcc", "dump", "--model", model.c_str(), "--show-graph"};
+
+    EXPECT_EQ(onnxcc::cli::kExitOk, onnxcc::cli::run(5, argv, out, err));
+    EXPECT_NE(std::string::npos, err.str().find("onnxcc dump: warning: model uses opset 11"));
+    EXPECT_EQ(std::string::npos, out.str().find("warning"));
+    std::filesystem::remove(path);
 }
 
 // ── the shared path check ────

@@ -2,9 +2,13 @@
 
 #include <filesystem>
 #include <ostream>
+#include <string>
 #include <system_error>
+#include <vector>
 
 #include "onnxcc/cli/exit_codes.h"
+#include "onnxcc/ir/graph.h"
+#include "onnxcc/ir/graph_printer.h"
 #include "onnxcc/ir/status.h"
 #include "onnxcc/parser/parser.h"
 #include "onnxcc/version.h"
@@ -37,7 +41,18 @@ namespace onnxcc::cli {
         }
 
         if (options.show_graph) {
-            out << "graph: not parsed yet, the model is only validated as a path for now\n";
+            Graph graph;
+            std::vector<std::string> warnings;
+            const Status parse_status = parser::parse_file(options.model, graph, &warnings);
+            // stderr, so that stdout stays clean for the graph itself
+            for (const std::string& warning : warnings) {
+                err << "onnxcc dump: warning: " << warning << "\n";
+            }
+            if (!parse_status.ok()) {
+                err << "onnxcc dump: error: " << parse_status.message() << "\n";
+                return kExitFailure;
+            }
+            print_graph(graph, out);
         }
 
         return kExitOk;
