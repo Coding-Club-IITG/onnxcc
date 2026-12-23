@@ -34,7 +34,7 @@ TestGraphBuilder& TestGraphBuilder::add_output(std::string name, DataType dtype,
     return *this;
 }
 
-//intializer without values; illed with zeroes
+// Initializer without values, filled with zeros
 TestGraphBuilder& TestGraphBuilder::add_initializer(std::string name, DataType dtype,
                                                     std::vector<std::int64_t> dims) {
     Tensor tensor = make_tensor(std::move(name), dtype, std::move(dims));
@@ -51,14 +51,14 @@ TestGraphBuilder& TestGraphBuilder::add_initializer(std::string name,
     constexpr DataType dtype = std::is_same_v<T, float> ? DataType::FLOAT32 : DataType::INT64;
     Tensor tensor = make_tensor(std::move(name), dtype, std::move(dims));
 
-    //checks whether number of elements in values equal the number required from the dimension
+    // Number of values must match the shape
     if (values.size() != tensor.shape.num_elements()) {
         throw std::invalid_argument("initializer '" + tensor.name + "' has " +
                                     std::to_string(values.size()) + " values but shape " +
                                     tensor.shape.to_string());
     }
 
-    //since opset 5 onnx includes the reshape as input instead of attribute (present in attribute for earlier opset versions)
+    // Copy the values as raw bytes
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(values.data());
     tensor.data.assign(bytes, bytes + values.size() * sizeof(T));
     tensor.is_initializer = true;
@@ -66,7 +66,7 @@ TestGraphBuilder& TestGraphBuilder::add_initializer(std::string name,
     return *this;
 }
 
-// The only two value types supported. The dtype choice above relies on this list
+// Only float and int64 are supported
 template TestGraphBuilder& TestGraphBuilder::add_initializer<float>(
     std::string, std::vector<std::int64_t>, const std::vector<float>&);
 template TestGraphBuilder& TestGraphBuilder::add_initializer<std::int64_t>(
@@ -76,7 +76,6 @@ TestGraphBuilder& TestGraphBuilder::add_node(std::string op_type, std::vector<st
                                              std::vector<std::string> outputs, std::string name,
                                              std::unordered_map<std::string, Attribute> attributes) {
     Node node;
-    
     node.name = name.empty() ? op_type + "_" + std::to_string(graph_.nodes.size()) : std::move(name);
     node.op_type = std::move(op_type);
     node.inputs = std::move(inputs);
@@ -88,7 +87,7 @@ TestGraphBuilder& TestGraphBuilder::add_node(std::string op_type, std::vector<st
 }
 
 Graph TestGraphBuilder::build() {
-    return std::move(graph_);
+    return std::exchange(graph_, {});
 }
 
 }  // namespace onnxcc
