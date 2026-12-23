@@ -24,7 +24,7 @@ public:
 class DummyCompiler final : public OpCompiler {
 public:
     // check that the node has 1 input and 1 output, and that the input shape is known
-    Status validate(const Node& node, const TensorShapeMap& shapes) const override {
+    Status validate(const Node& node, const Graph&, const TensorShapeMap& shapes) const override {
         if (node.inputs.size() != 1 || node.outputs.size() != 1) {
             return Status::error(std::format("node '{}': Dummy needs 1 input and 1 output, got {} and {}",
                                              node.name, node.inputs.size(), node.outputs.size()));
@@ -36,12 +36,12 @@ public:
     }
 
     // returns a kernel that copies its input to its output
-    std::unique_ptr<OpKernel> compile(const Node&, const TensorShapeMap&) const override {
+    std::unique_ptr<OpKernel> compile(const Node&, const Graph&, const TensorShapeMap&) const override {
         return std::make_unique<DummyKernel>();
     }
 
     // the output shape is the same as the input shape
-    std::vector<TensorShape> infer_shape(const Node& node, const TensorShapeMap& shapes) const override {
+    std::vector<TensorShape> infer_shape(const Node& node, const Graph&, const TensorShapeMap& shapes) const override {
         return {shapes.at(node.inputs[0])};
     }
 
