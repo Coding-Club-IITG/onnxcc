@@ -15,7 +15,7 @@ struct ProducerConsumerMaps {
     // Graph inputs and initializers have no entry, no node produces them they are listed separately
     std::unordered_map<std::string, std::size_t> producer;
 
-    // Ascending, each node listed once
+    // // Ascending, each node listed once. A tensor nobody reads has no entry
     std::unordered_map<std::string, std::vector<std::size_t>> consumer;
 };
 
