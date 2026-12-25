@@ -37,7 +37,8 @@ public:
     TestGraphBuilder& add_initializer(std::string name, std::vector<std::int64_t> dims,
                                       const std::vector<T>& values);
 
-    // An empty name becomes "<op_type>_<index>", e.g. "Relu_1"
+    // An empty name is filled in by build() as "<op_type>_<index>", e.g. "Relu_1". If a node
+    // was given that name, a counter is added ("Relu_1_1"), as the parser does
     TestGraphBuilder& add_node(std::string op_type, std::vector<std::string> inputs,
                                std::vector<std::string> outputs, std::string name = "",
                                std::unordered_map<std::string, Attribute> attributes = {});

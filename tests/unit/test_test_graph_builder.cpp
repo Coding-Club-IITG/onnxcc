@@ -99,6 +99,28 @@ TEST(TestGraphBuilder, UnnamedNodesGetOpTypeAndIndex) {
     EXPECT_EQ(g.nodes[1].name, "Relu_1");
 }
 
+TEST(TestGraphBuilder, GeneratedNameSkipsAnEarlierGivenName) {
+    const Graph g = TestGraphBuilder()
+                        .add_node("Relu", {"x"}, {"h"}, "Relu_1")
+                        .add_node("Relu", {"h"}, {"y"})
+                        .build();
+
+    ASSERT_EQ(g.nodes.size(), 2u);
+    EXPECT_EQ(g.nodes[0].name, "Relu_1");
+    EXPECT_EQ(g.nodes[1].name, "Relu_1_1");
+}
+
+TEST(TestGraphBuilder, GeneratedNameSkipsALaterGivenName) {
+    const Graph g = TestGraphBuilder()
+                        .add_node("Relu", {"x"}, {"h"})
+                        .add_node("Relu", {"h"}, {"y"}, "Relu_0")
+                        .build();
+
+    ASSERT_EQ(g.nodes.size(), 2u);
+    EXPECT_EQ(g.nodes[0].name, "Relu_0_1");
+    EXPECT_EQ(g.nodes[1].name, "Relu_0");
+}
+
 TEST(TestGraphBuilder, KeepsAttributesAndAbsentOptionalInput) {
     const Graph g =
         TestGraphBuilder()
