@@ -1,5 +1,6 @@
 add_executable(unit_tests
     unit/test_sanity.cpp
+    unit/test_bin_io.cpp
     unit/test_cli.cpp
     unit/test_parse.cpp
     unit/test_arena.cpp
@@ -59,6 +60,7 @@ target_compile_options(status_alloc_tests PRIVATE ${ONNXCC_WARNINGS} ${ONNXCC_SA
 
 # GLOB_RECURSE recurses the folders to find all the headers files and CONFIGURE_DEPENDS watch the folders if any .h file is added or removed
 file(GLOB_RECURSE ONNXCC_PUBLIC_HEADERS CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/src/onnxcc/io/*.h
     ${CMAKE_SOURCE_DIR}/src/onnxcc/ir/*.h
     ${CMAKE_SOURCE_DIR}/src/onnxcc/memory/*.h
     ${CMAKE_SOURCE_DIR}/src/onnxcc/operators/*.h

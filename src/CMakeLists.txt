@@ -5,6 +5,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/cli/cli.cpp
     onnxcc/cli/parse.cpp
     onnxcc/cli/dump_command.cpp
+    onnxcc/io/bin_io.cpp
     onnxcc/ir/attribute.cpp
     onnxcc/ir/datatype.cpp
     onnxcc/ir/graph.cpp

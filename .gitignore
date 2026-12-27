@@ -11,6 +11,7 @@
 !/CMakePresets.json
 !/tests/
 !/scripts/
+!/docs/
 !/.github/
 
 # Ignore these files and directories
