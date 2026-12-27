@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <vector>
+#include <string>
 
 #include "golden_compare.h"
 
@@ -169,4 +170,42 @@ TEST(GoldenCompare, InfinityInBothBuffersAtSameIndexFails) {
     EXPECT_TRUE(std::isinf(result.expected));
     EXPECT_TRUE(std::isinf(result.actual));
     EXPECT_TRUE(std::isnan(result.error));
+}
+
+// Passing comparison returns a truthy AssertionResult.
+TEST(GoldenMatches, IdenticalBuffersPass) {
+    const std::vector<float> expected = {0.0f, 1.5f, -2.25f, 3.75f};
+    const std::vector<float> actual = {0.0f, 1.5f, -2.25f, 3.75f};
+
+    const testing::AssertionResult result = golden_matches(expected, actual, 1e-5f);
+
+    EXPECT_TRUE(result);
+}
+
+// A single out-of-tolerance value fails and formats the worst index, actual value,
+// and error into the assertion message.
+TEST(GoldenMatches, OneBadValueIncludesDetailsInMessage) {
+    const std::vector<float> expected = {1.0f, 2.0f, 3.0f, 4.0f};
+    const std::vector<float> actual = {1.0f, 2.0f, 3.5f, 4.0f};
+
+    const testing::AssertionResult result = golden_matches(expected, actual, 0.25f);
+
+    EXPECT_FALSE(result);
+    const std::string msg = result.message();
+    EXPECT_NE(msg.find("[2]"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("3.5"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("0.5"), std::string::npos) << msg;
+}
+
+// Size mismatch fails early and includes both buffer lengths in the message.
+TEST(GoldenMatches, DifferentSizesIncludeBothSizesInMessage) {
+    const std::vector<float> expected = {1.0f, 2.0f, 3.0f};
+    const std::vector<float> actual = {1.0f, 2.0f};
+
+    const testing::AssertionResult result = golden_matches(expected, actual, 0.25f);
+
+    EXPECT_FALSE(result);
+    const std::string msg = result.message();
+    EXPECT_NE(msg.find("3"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("2"), std::string::npos) << msg;
 }

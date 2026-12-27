@@ -1,4 +1,5 @@
 #include <cmath>
+#include <format>
 
 #include "golden_compare.h"
 
@@ -28,4 +29,18 @@ GoldenCompareResult compare_golden(std::span<const float> expected, std::span<co
     }
     if (result.error <= tolerance) result.passed = true;
     return result;
+}
+
+testing::AssertionResult golden_matches(std::span<const float> expected, std::span<const float> actual, float tolerance) {
+    const GoldenCompareResult result = compare_golden(expected, actual, tolerance);
+
+    if(result.passed) {
+        return testing::AssertionSuccess();
+    }
+
+    if(result.size_mismatch) {
+        return testing::AssertionFailure() << std::format("size mismatch: expected {} elements, actual {} elements", result.expected_size, result.actual_size);
+    }
+
+    return testing::AssertionFailure() << std::format("worst [{}]: expected {}, actual {}, error {}, tolerance {}", result.worst_index, result.expected, result.actual, result.error, tolerance);
 }

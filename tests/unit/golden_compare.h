@@ -1,5 +1,7 @@
 #pragma once
 
+#include <gtest/gtest.h>
+
 #include <cstddef>
 #include <span>
 
@@ -15,3 +17,5 @@ struct GoldenCompareResult {
 };
 
 GoldenCompareResult compare_golden(std::span<const float> expected, std::span<const float> actual, float tolerance);
+
+testing::AssertionResult golden_matches(std::span<const float> expected, std::span<const float> actual, float tolerance);
