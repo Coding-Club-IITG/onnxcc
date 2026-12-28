@@ -69,13 +69,24 @@ Status read_bin(std::string_view path, const TensorShape& shape, std::vector<flo
 
     std::error_code ec;
     const std::filesystem::path p{std::string(path)};
-    if (!std::filesystem::exists(p, ec) || ec) {
+
+    // ec is set for problems like permission denied, report the OS reason instead of "does not exist"
+
+    const bool found = std::filesystem::exists(p, ec);
+    if (ec) {
+        return Status::error(std::format("cannot access '{}': {}", path, ec.message()));
+    }
+    if (!found) {
         return Status::error(std::format("input file '{}' does not exist", path));
     }
 
     // a directory opens fine on Linux and only fails on read, see the parser bug in #8
 
-    if (!std::filesystem::is_regular_file(p, ec) || ec) {
+    const bool regular = std::filesystem::is_regular_file(p, ec);
+    if (ec) {
+        return Status::error(std::format("cannot access '{}': {}", path, ec.message()));
+    }
+    if (!regular) {
         return Status::error(std::format("'{}' is not a regular file", path));
     }
 

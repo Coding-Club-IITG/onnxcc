@@ -15,6 +15,10 @@ BIN_DTYPE = np.dtype("<f4")
 
 def to_bin(src, dst):
     arr = np.load(src)
+    # float64 -> float32 is expected (numpy's default), but int -> float32 silently rounds
+    # anything above 2^24 (16777217 becomes 16777216), so refuse non-float arrays
+    if not np.issubdtype(arr.dtype, np.floating):
+        sys.exit(f"error: '{src}' holds {arr.dtype}, onnxcc only takes float arrays")
     # astype converts float64 or big-endian arrays, ascontiguousarray makes the bytes row-major
     out = np.ascontiguousarray(arr.astype(BIN_DTYPE))
     out.tofile(dst)
@@ -29,6 +33,9 @@ def to_npy(src, dst, shape):
     if actual != expected:
         sys.exit(f"error: '{src}' has {actual} bytes but shape {shape} needs {expected} bytes (float32)")
     arr = np.fromfile(src, dtype=BIN_DTYPE).reshape(shape)
+    # np.save adds .npy when it is missing, add it here so the printed name is the real file
+    if not dst.endswith(".npy"):
+        dst += ".npy"
     np.save(dst, arr)
     print(f"wrote {dst}: shape {shape}")
 
