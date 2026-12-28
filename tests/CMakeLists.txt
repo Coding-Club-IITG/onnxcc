@@ -17,6 +17,8 @@ add_executable(unit_tests
     unit/test_parser.cpp 
     unit/golden_compare.cpp
     unit/test_golden_compare.cpp
+    unit/golden_loader.cpp
+    unit/test_golden_loader.cpp
 )
 
 # link the onnxcc_lib library to the unit_tests executable.
