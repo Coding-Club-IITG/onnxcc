@@ -1,10 +1,12 @@
 #include "test_graph_builder.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -76,7 +78,7 @@ TestGraphBuilder& TestGraphBuilder::add_node(std::string op_type, std::vector<st
                                              std::vector<std::string> outputs, std::string name,
                                              std::unordered_map<std::string, Attribute> attributes) {
     Node node;
-    node.name = name.empty() ? op_type + "_" + std::to_string(graph_.nodes.size()) : std::move(name);
+    node.name = std::move(name);  // if empty, build() names it
     node.op_type = std::move(op_type);
     node.inputs = std::move(inputs);
     node.outputs = std::move(outputs);
@@ -87,6 +89,28 @@ TestGraphBuilder& TestGraphBuilder::add_node(std::string op_type, std::vector<st
 }
 
 Graph TestGraphBuilder::build() {
+    // Collect the given names first, so a generated name never takes one a later node has
+    std::unordered_set<std::string> used_names;
+    for (const Node& node : graph_.nodes) {
+        if (!node.name.empty()) {
+            used_names.insert(node.name);
+        }
+    }
+
+    for (std::size_t i = 0; i < graph_.nodes.size(); ++i) {
+        Node& node = graph_.nodes[i];
+        if (!node.name.empty()) {
+            continue;
+        }
+        const std::string base = node.op_type + "_" + std::to_string(i);
+        std::string name = base;
+        for (int attempt = 1; used_names.contains(name); ++attempt) {
+            name = base + "_" + std::to_string(attempt);
+        }
+        used_names.insert(name);
+        node.name = std::move(name);
+    }
+
     return std::exchange(graph_, {});
 }
 
