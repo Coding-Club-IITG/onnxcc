@@ -1,5 +1,6 @@
 #include "onnxcc/operators/builtin_ops.h"
-#include "onnxcc/operators/relu.h"  // ReluCompiler + ReluKernel
+#include "onnxcc/operators/matmul.h"  // MatMulCompiler + MatMulKernel
+#include "onnxcc/operators/relu.h"    // ReluCompiler + ReluKernel
 
 #include <algorithm>
 #include <format>
@@ -50,7 +51,6 @@ public:
     std::string_view name() const override { return "Dummy"; }
 };
 
-
 void add(OpRegistry& registry, std::string op_type, std::unique_ptr<OpCompiler> compiler) {
     const Status status = registry.register_op(std::move(op_type), std::move(compiler));
     if (!status.ok()) {
@@ -60,10 +60,11 @@ void add(OpRegistry& registry, std::string op_type, std::unique_ptr<OpCompiler> 
 
 }  // namespace
 
-// Registers every built-in operator. 
+// Registers every built-in operator.
 void register_builtin_ops(OpRegistry& registry) {
     add(registry, "Dummy", std::make_unique<DummyCompiler>());
-    add(registry, "Relu", make_relu_compiler());  // register Relu
+    add(registry, "MatMul", make_matmul_compiler());  // register MatMul
+    add(registry, "Relu", make_relu_compiler());      // register Relu
 }
 
 }  // namespace onnxcc
