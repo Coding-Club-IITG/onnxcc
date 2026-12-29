@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <stdexcept>
 
 #include <google/protobuf/struct.pb.h>
 #include <google/protobuf/util/json_util.h>
@@ -86,7 +87,7 @@ onnxcc::Status load_golden(const std::filesystem::path& dir, std::string_view mo
             return onnxcc::Status::error(std::format("{}: non-numeric dimension in 'shape'", json_path.string()));
         }
         const double raw_dim = dim_val.number_value();
-        if (!std::isfinite(raw_dim) || raw_dim < 0.0 || std::floor(raw_dim) != raw_dim) {
+        if (!std::isfinite(raw_dim) || raw_dim < 0.0 || std::floor(raw_dim) != raw_dim || raw_dim >= static_cast<double>(LLONG_MAX)) {
             return onnxcc::Status::error(std::format("{}: invalid dimension {} in 'shape'", json_path.string(), raw_dim));
         }
         dims.push_back(static_cast<int64_t>(raw_dim));
@@ -102,7 +103,12 @@ onnxcc::Status load_golden(const std::filesystem::path& dir, std::string_view mo
     }
 
     // compare .bin byte size against shape
-    const std::size_t expected_bytes = shape.num_bytes(onnxcc::DataType::FLOAT32);
+    std::size_t expected_bytes;
+    try {
+        expected_bytes = shape.num_bytes(onnxcc::DataType::FLOAT32);
+    } catch (const std::overflow_error&) {
+        return onnxcc::Status::error(std::format("{}: shape in 'outputs[0]' is too large", json_path.string()));
+    }
     if (actual_bytes != expected_bytes) {
         return onnxcc::Status::error(std::format("{}: size mismatch, expected {} bytes, got {} bytes", bin_path.string(), expected_bytes, actual_bytes));
     }

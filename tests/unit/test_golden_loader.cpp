@@ -163,3 +163,56 @@ TEST_F(GoldenLoader, BinTooShortReturnsErrorWithBothSizesAndLeavesOutUnchanged) 
     ASSERT_EQ(out.values.size(), 1u);
     EXPECT_FLOAT_EQ(out.values[0], 99.0f);
 }
+
+// Each dimension is valid alone, but the product is 2^64, which does not fit in size_t.
+TEST_F(GoldenLoader, ShapeTooLargeReturnsErrorAndLeavesOutUnchanged) {
+    write_text("expected_mlp.json", R"({
+        "model": "mlp",
+        "outputs": [
+            { "dtype": "float32", "file": "expected_mlp.bin", "name": "output", "shape": [4294967296, 4294967296] }
+        ]
+    })");
+    // The .bin must exist, otherwise the loader stops at the missing file.
+    const std::vector<float> raw = {1.0f};
+    write_floats("expected_mlp.bin", raw);
+
+    GoldenData out;
+    out.values = {99.0f};
+    out.shape = onnxcc::TensorShape({1});
+
+    const onnxcc::Status status = load_golden(temp_dir_, "mlp", out);
+
+    EXPECT_FALSE(status.ok());
+    const std::string msg(status.message());
+    EXPECT_NE(msg.find("expected_mlp.json"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("too large"), std::string::npos) << msg;
+
+    EXPECT_EQ(out.shape, onnxcc::TensorShape({1}));
+    ASSERT_EQ(out.values.size(), 1u);
+    EXPECT_FLOAT_EQ(out.values[0], 99.0f);
+}
+
+// 1e300 is a finite whole number but does not fit in int64_t, so it must be rejected before the cast.
+TEST_F(GoldenLoader, DimensionBeyondInt64ReturnsErrorAndLeavesOutUnchanged) {
+    write_text("expected_mlp.json", R"({
+        "model": "mlp",
+        "outputs": [
+            { "dtype": "float32", "file": "expected_mlp.bin", "name": "output", "shape": [1e300] }
+        ]
+    })");
+
+    GoldenData out;
+    out.values = {99.0f};
+    out.shape = onnxcc::TensorShape({1});
+
+    const onnxcc::Status status = load_golden(temp_dir_, "mlp", out);
+
+    EXPECT_FALSE(status.ok());
+    const std::string msg(status.message());
+    EXPECT_NE(msg.find("expected_mlp.json"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("invalid dimension"), std::string::npos) << msg;
+
+    EXPECT_EQ(out.shape, onnxcc::TensorShape({1}));
+    ASSERT_EQ(out.values.size(), 1u);
+    EXPECT_FLOAT_EQ(out.values[0], 99.0f);
+}
