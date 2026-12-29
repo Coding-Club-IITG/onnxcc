@@ -16,6 +16,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/operators/builtin_ops.cpp
     onnxcc/operators/op_registry.cpp
     onnxcc/parser/parser.cpp
+    onnxcc/operators/relu.cpp
 )
 
 add_executable(onnxcc onnxcc/main.cpp)

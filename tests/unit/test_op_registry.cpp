@@ -84,7 +84,7 @@ TEST(OpRegistry, UnknownNameAndListing) {
     EXPECT_TRUE(registry.registered().empty());
 
     register_builtin_ops(registry);
-    EXPECT_EQ(registry.registered(), std::vector<std::string_view>{"Dummy"});
+    EXPECT_EQ(registry.registered(), (std::vector<std::string_view>{"Dummy", "Relu"}));
 }
 
 TEST(OpRegistry, ListsNamesSorted) {
