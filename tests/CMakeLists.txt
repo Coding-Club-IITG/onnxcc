@@ -10,6 +10,7 @@ add_executable(unit_tests
     unit/test_graph_analysis.cpp
     unit/test_graph_builder.cpp
     unit/test_graph_printer.cpp
+    unit/test_graph_sort.cpp
     unit/test_tensor_shape.cpp
     unit/test_test_graph_builder.cpp
     unit/test_op_registry.cpp
