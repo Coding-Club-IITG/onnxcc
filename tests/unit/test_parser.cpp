@@ -197,6 +197,7 @@ TEST(Parser, JunkFileReturnsError) {
     Graph g;
     Status s = onnxcc::parser::parse_file(path.string(), g);
     EXPECT_FALSE(s.ok());
+    EXPECT_NE(std::string::npos, std::string(s.message()).find("onnxcc_junk.bin"));
     std::filesystem::remove(path);
 }
 

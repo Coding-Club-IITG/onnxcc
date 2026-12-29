@@ -96,7 +96,7 @@ Status parse_file(std::string_view path, Graph& out, std::vector<std::string>* w
         },
         out,
         warnings
-    );
+    ).with_context(std::format("model file '{}'", path));
 }
 
 // ── parse_bytes ──
