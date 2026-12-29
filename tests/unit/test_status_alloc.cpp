@@ -24,6 +24,17 @@ void* operator new(std::size_t size) {
     throw std::bad_alloc();
 }
 
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    if (g_track_allocations) {
+        ++g_heap_allocations;
+    }
+    return std::malloc(size == 0 ? 1 : size);
+}
+
+void operator delete(void* ptr, const std::nothrow_t&) noexcept {
+    std::free(ptr);
+}
+
 void operator delete(void* p) noexcept {
     std::free(p);
 }
