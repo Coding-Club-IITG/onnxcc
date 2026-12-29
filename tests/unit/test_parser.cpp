@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <random>
 
 #include <onnx/onnx_pb.h>
 
@@ -18,6 +19,7 @@
 #include "onnxcc/ir/graph.h"
 #include "onnxcc/ir/status.h"
 #include "onnxcc/ir/tensor_shape.h"
+#include "onnxcc/ir/graph_printer.h"
 #include "onnxcc/parser/parser.h"
 #include "onnxcc/parser/parser_internal.h"
 
@@ -462,6 +464,76 @@ TEST(Parser, CheckModelFileReportsMissingFileAndDirectory) {
 
     auto path = write_temp_file("onnxcc_check_model_file.bin", {0x01});
     EXPECT_TRUE(onnxcc::parser::check_model_file(path.string()).ok());
+    std::filesystem::remove(path);
+}
+
+// FLOAT16 is dtype code 10 in ONNX, which onnxcc does not support
+TEST(Parser, UnsupportedInitializerDtypeReturnsError) {
+    onnx::ModelProto model = matmul_relu_model();
+    model.mutable_graph()->mutable_initializer(0)->set_data_type(onnx::TensorProto::FLOAT16);
+
+    Graph g;
+    const Status s = onnxcc::parser::parse_bytes(to_bytes(model), g);
+
+    ASSERT_FALSE(s.ok());
+    const std::string msg(s.message());
+    EXPECT_NE(std::string::npos, msg.find("'w'")) << msg;
+    EXPECT_NE(std::string::npos, msg.find("dtype code 10")) << msg;
+}
+
+// Cutting between two fields is still valid protobuf, but then the graph or the opset is missing
+TEST(Parser, EveryTruncatedLengthReturnsError) {
+    const std::vector<std::byte> bytes = to_bytes(matmul_relu_model());
+    Graph full;
+    ASSERT_TRUE(onnxcc::parser::parse_bytes(bytes, full).ok());
+
+    for (std::size_t n = 0; n < bytes.size(); ++n) {
+        Graph g;
+        const Status s = onnxcc::parser::parse_bytes(std::span(bytes).first(n), g);
+        EXPECT_FALSE(s.ok()) << "length " << n;
+    }
+}
+
+// A flipped bit can still give a valid model, so this only checks that nothing crashes.
+// rng() % n instead of uniform_int_distribution, which differs between standard libraries
+TEST(Parser, CorruptedBytesNeverCrash) {
+    const std::vector<std::byte> good = to_bytes(matmul_relu_model());
+    std::mt19937 rng(42);
+
+    for (int round = 0; round < 2000; ++round) {
+        SCOPED_TRACE(round);
+        std::vector<std::byte> bytes = good;
+        const std::size_t flips = 1 + rng() % 8;
+        for (std::size_t i = 0; i < flips; ++i) {
+            const std::size_t pos = rng() % bytes.size();
+            const unsigned bit = static_cast<unsigned>(rng() % 8);
+            bytes[pos] ^= std::byte{1} << bit;
+        }
+        Graph g;
+        const Status s = onnxcc::parser::parse_bytes(bytes, g);
+        if (s.ok()) {
+            std::ostringstream out;
+            onnxcc::print_graph(g, out);
+            EXPECT_FALSE(out.str().empty());
+        } else {
+            EXPECT_FALSE(s.message().empty());
+        }
+    }
+}
+
+// Without --show-graph dump never parses the file
+TEST(Parser, DumpTruncatedModelFailsAndNamesTheFile) {
+    const auto bytes = to_bytes(matmul_relu_model());
+    const auto path = std::filesystem::temp_directory_path() / "onnxcc_truncated.onnx";
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size() / 2));
+
+    std::ostringstream out;
+    std::ostringstream err;
+    const std::string model = path.string();
+    const char* argv[] = {"onnxcc", "dump", "--model", model.c_str(), "--show-graph"};
+
+    EXPECT_EQ(onnxcc::cli::kExitFailure, onnxcc::cli::run(5, argv, out, err));
+    EXPECT_NE(std::string::npos, err.str().find("onnxcc_truncated.onnx")) << err.str();
     std::filesystem::remove(path);
 }
 
