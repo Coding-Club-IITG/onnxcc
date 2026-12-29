@@ -21,7 +21,7 @@ public:
 
         // Reference scalar loop: keep positive values,negatives to 0.
         for (std::size_t i = 0; i < in.size(); ++i) {
-            out[i] = in[i] > 0.0f ? in[i] : 0.0f;
+            out[i] = in[i] < 0.0f ? 0.0f : in[i];
         }
     }
 };

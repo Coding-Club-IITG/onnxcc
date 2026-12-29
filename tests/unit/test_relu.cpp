@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <cmath>
+#include <limits>
 
 #include "onnxcc/operators/builtin_ops.h"
 #include "onnxcc/operators/relu.h"
@@ -68,6 +70,27 @@ TEST(Relu, ValidateRejectsBadNodes) {
 
     const Graph missing_shape = TestGraphBuilder().add_node("Relu", {"x"}, {"y"}).build();
     EXPECT_FALSE(compiler->validate(missing_shape.nodes[0], missing_shape, {}).ok());
+}
+
+// Verify NaN propagates through Relu 
+TEST(Relu, PreservesNaN) {
+    // 1. Build a 1 element Relu node with shape [1].
+    const std::unique_ptr<OpCompiler> compiler = make_relu_compiler();
+    const Graph graph = TestGraphBuilder().add_node("Relu", {"x"}, {"y"}).build();
+    const TensorShapeMap shapes{{"x", TensorShape{{1}}}};
+
+    // 2. Feed NaN in; pre-fill output with 0.0f so a passing test proves NaN was written.
+    float in_val = std::numeric_limits<float>::quiet_NaN();
+    float out_val = 0.0f;
+    TensorView in(reinterpret_cast<std::byte*>(&in_val), sizeof(in_val),
+                  shapes.at("x"), DataType::FLOAT32);
+    TensorView out(reinterpret_cast<std::byte*>(&out_val), sizeof(out_val),
+                   shapes.at("x"), DataType::FLOAT32);
+    std::vector<TensorView*> outputs{&out};
+
+    // 3. Run Relu and check with std::isnan (EXPECT_EQ fails because NaN == NaN is false).
+    compiler->compile(graph.nodes[0], graph, shapes)->execute({&in}, outputs);
+    EXPECT_TRUE(std::isnan(out_val));
 }
 
 }  // namespace
