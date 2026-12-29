@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include <stdexcept>
+#include <climits>
 
 #include <google/protobuf/struct.pb.h>
 #include <google/protobuf/util/json_util.h>
