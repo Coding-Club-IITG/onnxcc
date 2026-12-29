@@ -24,6 +24,7 @@ void* operator new(std::size_t size) {
     throw std::bad_alloc();
 }
 
+// without these, ASan's nothrow new gets paired with our free() and reports a mismatch
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
     if (g_track_allocations) {
         ++g_heap_allocations;
