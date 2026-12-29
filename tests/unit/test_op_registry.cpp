@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -10,6 +11,21 @@
 
 namespace onnxcc {
 namespace {
+
+// Does nothing. For tests that only care about what the registry stores
+class StubCompiler final : public OpCompiler {
+public:
+    Status validate(const Node&, const Graph&, const TensorShapeMap&) const override {
+        return Status::ok_value();
+    }
+    std::unique_ptr<OpKernel> compile(const Node&, const Graph&, const TensorShapeMap&) const override {
+        return nullptr;
+    }
+    std::vector<TensorShape> infer_shape(const Node&, const Graph&, const TensorShapeMap&) const override {
+        return {};
+    }
+    std::string_view name() const override { return "Stub"; }
+};
 
 TEST(OpRegistry, DummyIsFoundValidatesInfersAndRuns) {
     OpRegistry registry;
@@ -51,6 +67,16 @@ TEST(OpRegistry, RejectsDuplicates) {
     EXPECT_THROW(register_builtin_ops(registry), std::logic_error);
 }
 
+TEST(OpRegistry, DuplicateKeepsTheFirstCompiler) {
+    OpRegistry registry;
+    auto first = std::make_unique<StubCompiler>();
+    const OpCompiler* first_ptr = first.get();
+
+    EXPECT_TRUE(registry.register_op("Relu", std::move(first)).ok());
+    EXPECT_FALSE(registry.register_op("Relu", std::make_unique<StubCompiler>()).ok());
+    EXPECT_EQ(registry.get("Relu"), first_ptr);
+}
+
 TEST(OpRegistry, UnknownNameAndListing) {
     OpRegistry registry;
     EXPECT_EQ(registry.get("Relu"), nullptr);
@@ -59,6 +85,14 @@ TEST(OpRegistry, UnknownNameAndListing) {
 
     register_builtin_ops(registry);
     EXPECT_EQ(registry.registered(), std::vector<std::string_view>{"Dummy"});
+}
+
+TEST(OpRegistry, ListsNamesSorted) {
+    OpRegistry registry;
+    for (const char* op_type : {"Relu", "Add", "MatMul"}) {
+        ASSERT_TRUE(registry.register_op(op_type, std::make_unique<StubCompiler>()).ok());
+    }
+    EXPECT_EQ(registry.registered(), (std::vector<std::string_view>{"Add", "MatMul", "Relu"}));
 }
 
 }  // namespace

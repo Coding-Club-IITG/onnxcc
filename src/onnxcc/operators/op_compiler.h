@@ -20,6 +20,8 @@ public:
     // recoverable error, the user's model is wrong. Names the node and the dimensions
     virtual Status validate(const Node&, const Graph&, const TensorShapeMap&) const = 0;
 
+    // A kernel must not keep a reference or pointer to the Graph or Node, which may be destroyed
+    // before it runs. Copy what it needs here
     virtual std::unique_ptr<OpKernel> compile(const Node&, const Graph&, const TensorShapeMap&) const = 0;
 
     // vector because many operators may return multiple tensors
