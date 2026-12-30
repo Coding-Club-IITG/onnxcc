@@ -1,5 +1,6 @@
 #include "onnxcc/operators/sigmoid.h"
 
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <memory>
