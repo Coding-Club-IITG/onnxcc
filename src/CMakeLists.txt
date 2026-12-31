@@ -18,7 +18,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/operators/op_registry.cpp
     onnxcc/parser/parser.cpp
     onnxcc/operators/relu.cpp
-    onnxcc/operator/reshape.cpp
+    onnxcc/operators/reshape.cpp
 )
 
 add_executable(onnxcc onnxcc/main.cpp)
