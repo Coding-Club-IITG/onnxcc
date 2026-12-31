@@ -112,7 +112,7 @@ namespace onnxcc
             {
 
                 // Reshape preserves the underlying element sequence.
-                const std::size_t bytes = inputs[0]->num_bytes();
+                const std::size_t bytes = inputs[0]->shape().num_bytes(inputs[0]->dtype());
 
                 if (bytes > 0)
                 {
