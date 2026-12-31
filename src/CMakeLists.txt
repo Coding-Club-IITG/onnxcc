@@ -13,6 +13,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/ir/graph_printer.cpp
     onnxcc/ir/tensor_shape.cpp
     onnxcc/memory/arena.cpp
+    onnxcc/memory/memory_plan.cpp
     onnxcc/memory/tensor_view.cpp
     onnxcc/operators/builtin_ops.cpp
     onnxcc/operators/op_registry.cpp

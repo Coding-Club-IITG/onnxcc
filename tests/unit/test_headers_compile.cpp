@@ -14,6 +14,7 @@
 #include "onnxcc/ir/tensor.h"
 #include "onnxcc/ir/tensor_shape.h"
 #include "onnxcc/memory/arena.h"
+#include "onnxcc/memory/memory_plan.h"
 #include "onnxcc/memory/tensor_view.h"
 #include "onnxcc/operators/op_compiler.h"
 #include "onnxcc/operators/op_kernel.h"
