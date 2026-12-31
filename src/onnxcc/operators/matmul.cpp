@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -12,9 +13,9 @@ namespace {
 
 // Plain scalar reference kernel for MatMul
 class MatMulKernel final : public OpKernel {
-public: 
-    void execute(const std::vector<TensorView*>& inputs, 
-                std::vector<TensorView*>& outputs) override {
+public:
+    void execute(const std::vector<TensorView*>& inputs,
+                 std::vector<TensorView*>& outputs) override {
         const std::span<const float> a = std::as_const(*inputs[0]).as<float>();
         const std::span<const float> b = std::as_const(*inputs[1]).as<float>();
         const std::span<float> c = outputs[0]->as<float>();
@@ -45,14 +46,17 @@ public:
             return Status::error(std::format("node '{}': MatMul needs 2 inputs and 1 output, got {} and {}",
                                              node.name, node.inputs.size(), node.outputs.size()));
         }
+        if (node.inputs[0].empty() || node.inputs[1].empty()) {
+            return Status::error(std::format("node '{}': MatMul has an empty input name", node.name));
+        }
         if (!shapes.contains(node.inputs[0]) || !shapes.contains(node.inputs[1])) {
             return Status::error(std::format("node '{}': no shape for input '{}' or '{}'",
                                              node.name, node.inputs[0], node.inputs[1]));
         }
         const TensorShape& a = shapes.at(node.inputs[0]);
         const TensorShape& b = shapes.at(node.inputs[1]);
-        if (a.dims.size() != 2 || b.dims.size() != 2) {
-            return Status::error(std::format("node '{}': MatMul inputs must be 2D, got {} and {}",
+        if (a.dims.size() != 2 || b.dims.size() != 2 || a.is_dynamic() || b.is_dynamic()) {
+            return Status::error(std::format("node '{}': MatMul inputs must be static 2D, got {} and {}",
                                              node.name, a.to_string(), b.to_string()));
         }
         if (a.dims[1] != b.dims[0]) {
@@ -62,11 +66,12 @@ public:
         return Status::ok_value();
     }
 
-    std::unique_ptr<OpKernel> compile(const Node &, const Graph &, const TensorShapeMap &) const override {
+    std::unique_ptr<OpKernel> compile(const Node&, const Graph&, const TensorShapeMap&) const override {
         return std::make_unique<MatMulKernel>();
     }
 
-    std::vector<TensorShape> infer_shape(const Node &node, const Graph &, const TensorShapeMap &shapes) const override {
+    std::vector<TensorShape> infer_shape(const Node& node, const Graph&,
+                                         const TensorShapeMap& shapes) const override {
         const TensorShape& a = shapes.at(node.inputs[0]);
         const TensorShape& b = shapes.at(node.inputs[1]);
         return {TensorShape{{a.dims[0], b.dims[1]}}};
@@ -76,10 +81,11 @@ public:
         return "MatMul";
     }
 };
-} // namespace
+
+}  // namespace
 
 std::unique_ptr<OpCompiler> make_matmul_compiler() {
     return std::make_unique<MatMulCompiler>();
 }
 
-} // namespace onnxcc
+}  // namespace onnxcc

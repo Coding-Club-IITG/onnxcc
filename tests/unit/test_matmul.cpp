@@ -74,5 +74,17 @@ TEST(MatMul, RejectsMismatchedInnerDims) {
     EXPECT_NE(status.message().find("[4, 2]"), std::string_view::npos);
 }
 
+// A dynamic (-1) dimension must be rejected even when the inner dims match.
+TEST(MatMul, RejectsDynamicDims) {
+    const std::unique_ptr<OpCompiler> compiler = make_matmul_compiler();
+    const Graph graph = TestGraphBuilder().add_node("MatMul", {"a", "b"}, {"c"}).build();
+    const TensorShapeMap shapes{
+        {"a", TensorShape{{-1, 3}}},
+        {"b", TensorShape{{3, 2}}},
+    };
+
+    EXPECT_FALSE(compiler->validate(graph.nodes[0], graph, shapes).ok());
+}
+
 }  // namespace
 }  // namespace onnxcc
