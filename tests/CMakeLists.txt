@@ -1,5 +1,6 @@
 add_executable(unit_tests
     unit/test_sanity.cpp
+    unit/test_maxpool.cpp
     unit/test_bin_io.cpp
     unit/test_cli.cpp
     unit/test_parse.cpp
