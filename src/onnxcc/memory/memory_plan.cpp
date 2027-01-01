@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <format>
 #include <limits>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -123,7 +124,14 @@ Status build_memory_plan(Graph& graph, const TensorShapeMap& shapes, MemoryPlan&
     }
 
     // Stage 3: allocate the arena one time at the exact total, then make the views.
-    MemoryArena arena(total);
+    // A total that fits in a size_t can still be too large for the machine. Then the arena
+    // constructor throws std::bad_alloc, so give a Status.
+    MemoryArena arena(0);
+    try {
+        arena = MemoryArena(total);
+    } catch (const std::bad_alloc&) {
+        return Status::error(std::format("cannot allocate an arena of {} bytes", total));
+    }
 
     // If all tensors have 0 bytes, the arena has no buffer. Then the views get a null pointer,
     // which is correct because a view with 0 bytes is never read.

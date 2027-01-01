@@ -187,6 +187,28 @@ TEST(MemoryPlan, ZeroSizeTensorsGiveEmptyArena) {
     EXPECT_EQ(plan.views.at("y").num_elements(), 0u);
 }
 
+// A size that does not overflow but is too large for the machine gives a Status, not bad_alloc.
+TEST(MemoryPlan, ArenaTooLargeToAllocateGivesStatus) {
+    // asan stops the program on a huge allocation instead of returning null
+#if defined(__SANITIZE_ADDRESS__)
+    GTEST_SKIP() << "asan aborts on huge allocations";
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+    GTEST_SKIP() << "asan aborts on huge allocations";
+#endif
+#endif
+    const std::int64_t huge = std::int64_t{1} << 58;  // 2^60 bytes as float32
+    Graph graph = TestGraphBuilder()
+                      .add_input("x", DataType::FLOAT32, {huge})
+                      .add_node("Relu", {"x"}, {"y"})
+                      .build();
+    const TensorShapeMap shapes = {{"x", TensorShape{{huge}}}, {"y", TensorShape{{1}}}};
+
+    MemoryPlan plan;
+    expect_error_contains(build_memory_plan(graph, shapes, plan), "cannot allocate");
+    EXPECT_TRUE(plan.slots.empty());
+}
+
 // Moving the plan keeps the arena buffer, so the view pointers do not change.
 TEST(MemoryPlan, MoveKeepsViewPointers) {
     Graph graph = chain_graph();
