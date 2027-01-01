@@ -1,6 +1,7 @@
 #pragma once
 
 #include "onnxcc/operators/op_compiler.h"
+#include <memory>
 
 namespace onnxcc {
     // Maxpool: 2D float32
