@@ -1,4 +1,5 @@
 #include "onnxcc/operators/builtin_ops.h"
+#include "onnxcc/operators/maxpool.h"
 #include "onnxcc/operators/relu.h"  // ReluCompiler + ReluKernel
 
 #include <algorithm>
@@ -63,6 +64,7 @@ void add(OpRegistry& registry, std::string op_type, std::unique_ptr<OpCompiler> 
 // Registers every built-in operator. 
 void register_builtin_ops(OpRegistry& registry) {
     add(registry, "Dummy", std::make_unique<DummyCompiler>());
+    add(registry, "MaxPool", make_maxpool_compiler());
     add(registry, "Relu", make_relu_compiler());  // register Relu
 }
 
