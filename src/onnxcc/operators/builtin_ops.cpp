@@ -1,5 +1,6 @@
 #include "onnxcc/operators/builtin_ops.h"
 #include "onnxcc/operators/relu.h"  // ReluCompiler + ReluKernel
+#include "onnxcc/operators/reshape.h"
 
 #include <algorithm>
 #include <format>
@@ -64,6 +65,7 @@ void add(OpRegistry& registry, std::string op_type, std::unique_ptr<OpCompiler> 
 void register_builtin_ops(OpRegistry& registry) {
     add(registry, "Dummy", std::make_unique<DummyCompiler>());
     add(registry, "Relu", make_relu_compiler());  // register Relu
+    add(registry, "Reshape", make_reshape_compiler()); // register Reshape
 }
 
 }  // namespace onnxcc
