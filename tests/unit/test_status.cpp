@@ -55,6 +55,16 @@ TEST(StatusTest, ErrorWithContextHelper) {
     EXPECT_NE(std::string_view::npos, s.message().find("test_status.cpp"));
 }
 
+TEST(StatusTest, ErrorLocationDropsDirectoryPath) {
+    const unsigned int err_line = __LINE__ + 1;
+    const Status err = Status::error("boom");
+    EXPECT_EQ(err.message(), "test_status.cpp:" + std::to_string(err_line) + ": boom");
+
+    const unsigned int ctx_line = __LINE__ + 1;
+    const Status ctx = Status::error_with_context("parser", "boom");
+    EXPECT_EQ(ctx.message(), "test_status.cpp:" + std::to_string(ctx_line) + ": parser: boom");
+}
+
 TEST(StatusTest, StatusEquality) {
     EXPECT_EQ(Status::ok_value(), Status::ok_value());
     EXPECT_NE(Status::ok_value(), Status::error("some error"));

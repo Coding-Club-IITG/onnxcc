@@ -537,4 +537,61 @@ TEST(Parser, DumpTruncatedModelFailsAndNamesTheFile) {
     std::filesystem::remove(path);
 }
 
+// ── External data initializers ────
+
+std::vector<std::byte> external_data_model_bytes(const std::string& tensor_name,
+                                                 const std::string& external_location) {
+    onnx::ModelProto model;
+    model.set_ir_version(8);
+    model.add_opset_import()->set_version(13);
+
+    onnx::GraphProto* graph = model.mutable_graph();
+    graph->set_name("external_data_model");
+
+    onnx::TensorProto* init = graph->add_initializer();
+    init->set_name(tensor_name);
+    init->set_data_type(onnx::TensorProto::FLOAT);
+    init->add_dims(10);
+    init->add_dims(15);
+    init->set_data_location(onnx::TensorProto::EXTERNAL);
+    if (!external_location.empty()) {
+        auto* entry = init->add_external_data();
+        entry->set_key("location");
+        entry->set_value(external_location);
+    }
+
+    return to_bytes(model);
 }
+
+// External-data weights must fail with tensor name, external file name, and a clear reason
+TEST(Parser, ExternalDataInitializerReturnsClearError) {
+    const auto bytes = external_data_model_bytes("big_weight", "weights.data");
+    Graph g;
+    g.name = "sentinel";
+
+    const Status s = onnxcc::parser::parse_bytes(bytes, g);
+
+    EXPECT_FALSE(s.ok());
+    const std::string msg(s.message());
+    EXPECT_NE(std::string::npos, msg.find("big_weight")) << msg;
+    EXPECT_NE(std::string::npos, msg.find("weights.data")) << msg;
+    EXPECT_NE(std::string::npos, msg.find("external data is not supported yet")) << msg;
+    EXPECT_EQ("sentinel", g.name);
+}
+
+// External-data initializer without a "location" entry must still report cleanly
+TEST(Parser, ExternalDataInitializerWithoutLocationReportsUnknown) {
+    const auto bytes = external_data_model_bytes("orphan_weight", "");
+    Graph g;
+
+    const Status s = onnxcc::parser::parse_bytes(bytes, g);
+
+    EXPECT_FALSE(s.ok());
+    const std::string msg(s.message());
+    EXPECT_NE(std::string::npos, msg.find("orphan_weight")) << msg;
+    EXPECT_NE(std::string::npos, msg.find("<unknown>")) << msg;
+    EXPECT_NE(std::string::npos, msg.find("external data is not supported yet")) << msg;
+}
+
+}
+

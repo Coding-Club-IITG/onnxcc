@@ -241,4 +241,127 @@ TEST(GraphPrinter, ParsesAndPrintsRealMlpModel) {
     EXPECT_NE(out.find("total initializer size: 232 bytes"), std::string::npos);
 }
 
+TEST(GraphPrinter, PrintDotEmitsValidDigraphWithBoxesEdgesAndInitializerStyles) {
+    const Graph g = make_test_graph();
+    std::ostringstream oss;
+    print_dot(g, oss);
+    const std::string out = oss.str();
+
+    EXPECT_EQ(out.rfind("digraph \"test_network\" {\n", 0), 0u);
+    EXPECT_NE(out.find("in_0 [label=\"input\\nFLOAT32 [1, 1, 28, 28]\""), std::string::npos);
+    EXPECT_NE(out.find("init_0 [label=\"conv1_w\\nFLOAT32 [6, 1, 5, 5]\""), std::string::npos);
+    EXPECT_NE(out.find("style=\"filled,dashed\""), std::string::npos);
+    EXPECT_NE(out.find("node_0 [label=\"Conv\\n(conv1)\", shape=box];"), std::string::npos);
+    EXPECT_NE(out.find("in_0 -> node_0 [label=\"input\"];"), std::string::npos);
+    EXPECT_NE(out.find("init_0 -> node_0 [label=\"conv1_w\"];"), std::string::npos);
+    EXPECT_NE(out.find("node_0 -> node_1 [label=\"conv1_out\"];"), std::string::npos);
+    // Absent optional bias ("") must not create an empty-labelled edge.
+    EXPECT_EQ(out.find("[label=\"\"]"), std::string::npos);
+    EXPECT_NE(out.find("}\n"), std::string::npos);
+}
+
+TEST(GraphPrinter, PrintDotEscapesSpecialCharactersAndUnnamedNodes) {
+    Graph g;
+    Tensor in;
+    in.name = "x\"in\\0";
+    in.dtype = DataType::FLOAT32;
+    in.shape.dims = {1, 4};
+    g.inputs.push_back(std::move(in));
+
+    Node n;
+    n.op_type = "Relu";
+    n.inputs = {"x\"in\\0"};
+    n.outputs = {"y\"out"};
+    g.nodes.push_back(std::move(n));
+
+    Tensor out_t;
+    out_t.name = "y\"out";
+    out_t.dtype = DataType::FLOAT32;
+    out_t.shape.dims = {1, 4};
+    g.outputs.push_back(std::move(out_t));
+
+    std::ostringstream oss;
+    print_dot(g, oss);
+    const std::string out = oss.str();
+
+    EXPECT_EQ(out.rfind("digraph \"<unnamed>\" {\n", 0), 0u);
+    EXPECT_NE(out.find("node_0 [label=\"Relu\", shape=box];"), std::string::npos);
+    EXPECT_NE(out.find("in_0 -> node_0 [label=\"x\\\"in\\\\0\"];"), std::string::npos);
+    EXPECT_NE(out.find("node_0 -> out_0 [label=\"y\\\"out\"];"), std::string::npos);
+}
+
+TEST(GraphPrinter, PrintDotRendersParsedMlpModel) {
+    std::filesystem::path fixture_path = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
+    if (!std::filesystem::exists(fixture_path)) {
+        fixture_path = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "tiny_mlp.onnx";
+    }
+
+    ASSERT_TRUE(std::filesystem::exists(fixture_path))
+        << "Required ONNX fixture missing: " << fixture_path;
+
+    Graph graph;
+    const Status status = parser::parse_file(fixture_path.string(), graph);
+    ASSERT_TRUE(status.ok()) << status.message();
+
+    std::ostringstream oss;
+    print_dot(graph, oss);
+    const std::string out = oss.str();
+
+    EXPECT_EQ(out.rfind("digraph \"mlp_4_8_2\" {\n", 0), 0u);
+    EXPECT_NE(out.find("node_0 [label=\"MatMul\\n(matmul_1)\", shape=box];"), std::string::npos);
+    EXPECT_NE(out.find("init_0 [label=\"w1\\nFLOAT32 [4, 8]\""), std::string::npos);
+    EXPECT_NE(out.find("node_5 -> out_0 [label=\"output\"];"), std::string::npos);
+}
+
+TEST(GraphPrinter, PrintShapesCoversAllSectionsAndDynamicDims) {
+    Graph g;
+    g.inputs.push_back(make_dummy_tensor("x", DataType::FLOAT32, {-1, 4}));
+    g.initializers.push_back(make_dummy_tensor("w", DataType::FLOAT32, {4, 2}, 32));
+    g.value_info.push_back(make_dummy_tensor("mid", DataType::INT64, {}));
+    g.value_info.push_back(make_dummy_tensor("unshaped", DataType::UNDEFINED, {}));
+    g.value_info.push_back(make_dummy_tensor("x", DataType::FLOAT32, {-1, 4}));
+    g.outputs.push_back(make_dummy_tensor("y", DataType::FLOAT32, {-1, 2}));
+
+    std::ostringstream oss;
+    print_shapes(g, oss);
+    const std::string out = oss.str();
+
+    EXPECT_EQ(out,
+              "shapes (5):\n"
+              "x: FLOAT32 [?, 4]\n"
+              "w: FLOAT32 [4, 2]\n"
+              "mid: INT64 []\n"
+              "unshaped: unknown\n"
+              "y: FLOAT32 [?, 2]\n");
+}
+
+TEST(GraphPrinter, PrintShapesEmptyGraph) {
+    const Graph empty_graph;
+    std::ostringstream oss;
+    print_shapes(empty_graph, oss);
+    EXPECT_EQ(oss.str(), "shapes (0):\n");
+}
+
+TEST(GraphPrinter, PrintShapesOnMlpFixture) {
+    const std::filesystem::path fixture_path = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
+    ASSERT_TRUE(std::filesystem::exists(fixture_path))
+        << "Required ONNX fixture missing: " << fixture_path;
+
+    Graph graph;
+    const Status status = parser::parse_file(fixture_path.string(), graph);
+    ASSERT_TRUE(status.ok()) << status.message();
+
+    std::ostringstream oss;
+    print_shapes(graph, oss);
+    EXPECT_EQ(oss.str(),
+              "shapes (6):\n"
+              "input: FLOAT32 [1, 4]\n"
+              "w1: FLOAT32 [4, 8]\n"
+              "b1: FLOAT32 [8]\n"
+              "w2: FLOAT32 [8, 2]\n"
+              "b2: FLOAT32 [2]\n"
+              "output: FLOAT32 [1, 2]\n");
+}
+
 }  // namespace onnxcc
+

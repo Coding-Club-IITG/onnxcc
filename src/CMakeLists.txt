@@ -11,10 +11,14 @@ add_library(onnxcc_lib STATIC
     onnxcc/ir/graph.cpp
     onnxcc/ir/graph_analysis.cpp
     onnxcc/ir/graph_printer.cpp
+    onnxcc/ir/graph_sort.cpp
+    onnxcc/ir/shape_propagation.cpp
     onnxcc/ir/tensor_shape.cpp
     onnxcc/memory/arena.cpp
+    onnxcc/memory/memory_plan.cpp
     onnxcc/memory/tensor_view.cpp
     onnxcc/operators/builtin_ops.cpp
+    onnxcc/operators/matmul.cpp
     onnxcc/operators/op_registry.cpp
     onnxcc/parser/parser.cpp
     onnxcc/operators/relu.cpp

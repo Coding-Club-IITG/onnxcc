@@ -11,13 +11,17 @@ add_executable(unit_tests
     unit/test_graph_analysis.cpp
     unit/test_graph_builder.cpp
     unit/test_graph_printer.cpp
+    unit/test_graph_sort.cpp
+    unit/test_shape_propagation.cpp
     unit/test_tensor_shape.cpp
     unit/test_test_graph_builder.cpp
     unit/test_op_registry.cpp
     unit/test_tensor_view.cpp
+    unit/test_memory_plan.cpp
     unit/test_status.cpp
     unit/test_parser.cpp
     unit/test_relu.cpp 
+    unit/test_matmul.cpp
     unit/golden_compare.cpp
     unit/test_golden_compare.cpp
     unit/golden_loader.cpp

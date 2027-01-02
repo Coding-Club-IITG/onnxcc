@@ -29,18 +29,21 @@ namespace onnxcc::cli {
             return kExitFailure;
         }
 
-        out << "model: " << options.model << "\n";
+        // --show-dot writes pure DOT to stdout so `onnxcc dump --show-dot | dot -Tpng` stays valid.
+        if (!options.show_dot) {
+            out << "model: " << options.model << "\n";
 
-        if (options.verbose) {
-            std::error_code ec;
-            const std::uintmax_t size = std::filesystem::file_size(model, ec);
-            out << "onnxcc: " << get_version() << " (" << get_version_codename() << ")\n";
-            if (!ec) {
-                out << "size: " << size << " bytes\n";
+            if (options.verbose) {
+                std::error_code ec;
+                const std::uintmax_t size = std::filesystem::file_size(model, ec);
+                out << "onnxcc: " << get_version() << " (" << get_version_codename() << ")\n";
+                if (!ec) {
+                    out << "size: " << size << " bytes\n";
+                }
             }
         }
 
-        if (options.show_graph) {
+        if (options.show_graph || options.show_dot || options.show_shapes) {
             Graph graph;
             std::vector<std::string> warnings;
             const Status parse_status = parser::parse_file(options.model, graph, &warnings);
@@ -52,7 +55,16 @@ namespace onnxcc::cli {
                 err << "onnxcc dump: error: " << parse_status.message() << "\n";
                 return kExitFailure;
             }
-            print_graph(graph, out);
+            if (options.show_dot) {
+                print_dot(graph, out);
+            } else {
+                if (options.show_graph) {
+                    print_graph(graph, out);
+                }
+                if (options.show_shapes) {
+                    print_shapes(graph, out);
+                }
+            }
         }
 
         return kExitOk;

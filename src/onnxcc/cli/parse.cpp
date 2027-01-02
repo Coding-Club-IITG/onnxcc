@@ -21,6 +21,8 @@ namespace onnxcc::cli {
             options.add_options()
                 ("model", "path to the .onnx model to read", cxxopts::value<std::string>(), "<path>")
                 ("show-graph", "list the nodes of the graph", cxxopts::value<bool>()->default_value("false"))
+                ("show-dot", "export the graph in Graphviz DOT format", cxxopts::value<bool>()->default_value("false"))
+                ("show-shapes", "list tensor dtypes and shapes", cxxopts::value<bool>()->default_value("false"))
                 ("verbose", "print extra detail while working", cxxopts::value<bool>()->default_value("false"))
                 ("h,help", "show this help and exit");
             return options;
@@ -73,7 +75,13 @@ namespace onnxcc::cli {
             result.exit_code = kExitOk;
             result.dump.model = parsed["model"].as<std::string>();
             result.dump.show_graph = parsed["show-graph"].as<bool>();
+            result.dump.show_dot = parsed["show-dot"].as<bool>();
+            result.dump.show_shapes = parsed["show-shapes"].as<bool>();
             result.dump.verbose = parsed["verbose"].as<bool>();
+            if (result.dump.show_dot && (result.dump.show_graph || result.dump.show_shapes)) {
+                return error("onnxcc dump: error: --show-dot cannot be used with --show-graph or --show-shapes\n"
+                             "try 'onnxcc dump --help'\n");
+            }
             return result;
         }
 

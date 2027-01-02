@@ -168,6 +168,22 @@ void copy_bytes(const google::protobuf::RepeatedField<T>& src, std::vector<std::
 // Converts an ONNX TensorProto (initializer/weight) to our Tensor.
 Status map_initializer(const onnx::TensorProto& proto, Tensor& out) {
     out.name  = proto.name();
+
+    if (proto.data_location() == onnx::TensorProto::EXTERNAL) {
+        std::string location = "<unknown>";
+        for (const auto& entry : proto.external_data()) {
+            if (entry.key() == "location" && !entry.value().empty()) {
+                location = entry.value();
+                break;
+            }
+        }
+        return Status::error(std::format(
+            "initializer '{}' stores weights in external file '{}', "
+            "and external data is not supported yet",
+            proto.name(), location
+        ));
+    }
+
     out.dtype = map_dtype(proto.data_type());
 
     if (out.dtype == DataType::UNDEFINED) {

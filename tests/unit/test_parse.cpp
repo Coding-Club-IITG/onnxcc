@@ -38,14 +38,15 @@ TEST(Parse, UnknownSubcommandIsNamed) {
 }
 
 TEST(Parse, DumpKeepsModelPathAndFlags) {
-    const char* argv[] = {"onnxcc", "dump", "--model", "tiny.onnx", "--verbose", "--show-graph"};
+    const char* argv[] = {"onnxcc", "dump", "--model", "tiny.onnx", "--verbose", "--show-graph", "--show-shapes"};
 
-    const ParseResult result = onnxcc::cli::parse(6, argv);
+    const ParseResult result = onnxcc::cli::parse(7, argv);
 
     EXPECT_EQ(ParseResult::Kind::Dump, result.kind);
     EXPECT_EQ("tiny.onnx", result.dump.model);
     EXPECT_TRUE(result.dump.verbose);
     EXPECT_TRUE(result.dump.show_graph);
+    EXPECT_TRUE(result.dump.show_shapes);
 }
 
 TEST(Parse, DumpFlagsDefaultToOff) {
@@ -56,6 +57,39 @@ TEST(Parse, DumpFlagsDefaultToOff) {
     EXPECT_EQ(ParseResult::Kind::Dump, result.kind);
     EXPECT_FALSE(result.dump.verbose);
     EXPECT_FALSE(result.dump.show_graph);
+    EXPECT_FALSE(result.dump.show_dot);
+    EXPECT_FALSE(result.dump.show_shapes);
+}
+
+TEST(Parse, DumpAcceptsShowDot) {
+    const char* argv[] = {"onnxcc", "dump", "--model", "tiny.onnx", "--show-dot"};
+
+    const ParseResult result = onnxcc::cli::parse(5, argv);
+
+    EXPECT_EQ(ParseResult::Kind::Dump, result.kind);
+    EXPECT_EQ("tiny.onnx", result.dump.model);
+    EXPECT_TRUE(result.dump.show_dot);
+    EXPECT_FALSE(result.dump.show_graph);
+}
+
+TEST(Parse, DumpRejectsShowGraphAndShowDotTogether) {
+    const char* argv[] = {"onnxcc", "dump", "--model", "tiny.onnx", "--show-graph", "--show-dot"};
+
+    const ParseResult result = onnxcc::cli::parse(6, argv);
+
+    EXPECT_EQ(ParseResult::Kind::Error, result.kind);
+    EXPECT_EQ(onnxcc::cli::kExitUsage, result.exit_code);
+    EXPECT_NE(std::string::npos, result.message.find("--show-dot"));
+}
+
+TEST(Parse, DumpRejectsShowShapesAndShowDotTogether) {
+    const char* argv[] = {"onnxcc", "dump", "--model", "tiny.onnx", "--show-shapes", "--show-dot"};
+
+    const ParseResult result = onnxcc::cli::parse(6, argv);
+
+    EXPECT_EQ(ParseResult::Kind::Error, result.kind);
+    EXPECT_EQ(onnxcc::cli::kExitUsage, result.exit_code);
+    EXPECT_NE(std::string::npos, result.message.find("--show-dot"));
 }
 
 TEST(Parse, DumpHelpWorksWithoutAModel) {
@@ -66,6 +100,8 @@ TEST(Parse, DumpHelpWorksWithoutAModel) {
     EXPECT_EQ(ParseResult::Kind::Help, result.kind);
     EXPECT_NE(std::string::npos, result.message.find("--model"));
     EXPECT_NE(std::string::npos, result.message.find("--show-graph"));
+    EXPECT_NE(std::string::npos, result.message.find("--show-dot"));
+    EXPECT_NE(std::string::npos, result.message.find("--show-shapes"));
     EXPECT_NE(std::string::npos, result.message.find("--verbose"));
 }
 
