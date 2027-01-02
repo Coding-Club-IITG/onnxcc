@@ -313,5 +313,55 @@ TEST(GraphPrinter, PrintDotRendersParsedMlpModel) {
     EXPECT_NE(out.find("node_5 -> out_0 [label=\"output\"];"), std::string::npos);
 }
 
+TEST(GraphPrinter, PrintShapesCoversAllSectionsAndDynamicDims) {
+    Graph g;
+    g.inputs.push_back(make_dummy_tensor("x", DataType::FLOAT32, {-1, 4}));
+    g.initializers.push_back(make_dummy_tensor("w", DataType::FLOAT32, {4, 2}, 32));
+    g.value_info.push_back(make_dummy_tensor("mid", DataType::INT64, {}));
+    g.value_info.push_back(make_dummy_tensor("unshaped", DataType::UNDEFINED, {}));
+    g.value_info.push_back(make_dummy_tensor("x", DataType::FLOAT32, {-1, 4}));
+    g.outputs.push_back(make_dummy_tensor("y", DataType::FLOAT32, {-1, 2}));
+
+    std::ostringstream oss;
+    print_shapes(g, oss);
+    const std::string out = oss.str();
+
+    EXPECT_EQ(out,
+              "shapes (5):\n"
+              "x: FLOAT32 [?, 4]\n"
+              "w: FLOAT32 [4, 2]\n"
+              "mid: INT64 []\n"
+              "unshaped: unknown\n"
+              "y: FLOAT32 [?, 2]\n");
+}
+
+TEST(GraphPrinter, PrintShapesEmptyGraph) {
+    const Graph empty_graph;
+    std::ostringstream oss;
+    print_shapes(empty_graph, oss);
+    EXPECT_EQ(oss.str(), "shapes (0):\n");
+}
+
+TEST(GraphPrinter, PrintShapesOnMlpFixture) {
+    const std::filesystem::path fixture_path = std::filesystem::path(ONNXCC_FIXTURE_DIR) / "mlp.onnx";
+    ASSERT_TRUE(std::filesystem::exists(fixture_path))
+        << "Required ONNX fixture missing: " << fixture_path;
+
+    Graph graph;
+    const Status status = parser::parse_file(fixture_path.string(), graph);
+    ASSERT_TRUE(status.ok()) << status.message();
+
+    std::ostringstream oss;
+    print_shapes(graph, oss);
+    EXPECT_EQ(oss.str(),
+              "shapes (6):\n"
+              "input: FLOAT32 [1, 4]\n"
+              "w1: FLOAT32 [4, 8]\n"
+              "b1: FLOAT32 [8]\n"
+              "w2: FLOAT32 [8, 2]\n"
+              "b2: FLOAT32 [2]\n"
+              "output: FLOAT32 [1, 2]\n");
+}
+
 }  // namespace onnxcc
 

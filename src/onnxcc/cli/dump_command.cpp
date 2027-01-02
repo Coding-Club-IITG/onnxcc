@@ -43,7 +43,7 @@ namespace onnxcc::cli {
             }
         }
 
-        if (options.show_graph || options.show_dot) {
+        if (options.show_graph || options.show_dot || options.show_shapes) {
             Graph graph;
             std::vector<std::string> warnings;
             const Status parse_status = parser::parse_file(options.model, graph, &warnings);
@@ -58,11 +58,15 @@ namespace onnxcc::cli {
             if (options.show_dot) {
                 print_dot(graph, out);
             } else {
-                print_graph(graph, out);
+                if (options.show_graph) {
+                    print_graph(graph, out);
+                }
+                if (options.show_shapes) {
+                    print_shapes(graph, out);
+                }
             }
         }
 
         return kExitOk;
     }
 }
-

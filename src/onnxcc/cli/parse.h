@@ -10,6 +10,7 @@ namespace onnxcc::cli {
         std::string model;
         bool show_graph = false;
         bool show_dot = false;
+        bool show_shapes = false;
         bool verbose = false;
     };
 

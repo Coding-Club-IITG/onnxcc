@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "onnxcc/ir/datatype.h"
@@ -263,6 +264,33 @@ void print_dot(const Graph& graph, std::ostream& out) {
     }
 
     out << "}\n";
+}
+
+void print_shapes(const Graph& graph, std::ostream& out) {
+    std::vector<const Tensor*> tensors;
+    std::unordered_set<std::string_view> seen;
+
+    auto collect = [&](const std::vector<Tensor>& list) {
+        for (const Tensor& t : list) {
+            if (!t.name.empty() && seen.insert(t.name).second) {
+                tensors.push_back(&t);
+            }
+        }
+    };
+
+    collect(graph.inputs);
+    collect(graph.initializers);
+    collect(graph.value_info);
+    collect(graph.outputs);
+
+    out << "shapes (" << tensors.size() << "):\n";
+    for (const Tensor* t : tensors) {
+        if (t->dtype == DataType::UNDEFINED && t->shape.dims.empty()) {
+            out << t->name << ": unknown\n";
+        } else {
+            out << t->name << ": " << dtype_name(t->dtype) << " " << t->shape.to_string() << "\n";
+        }
+    }
 }
 
 }  // namespace onnxcc
