@@ -1,11 +1,13 @@
 #include "onnxcc/operators/maxpool.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <limits>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -61,7 +63,10 @@ public:
                             const i64 c = col * m_strides[1] + kc - m_pads[1];
                             if (c < 0 || c >= w) continue;  // padding never wins the max
 
-                            max_val = std::max(max_val, in[in_offset + r * w + c]);
+                            const float value = in[in_offset + r * w + c];
+                            // NaN is kept, std::max would drop it
+                            if (std::isnan(value) || value > max_val)
+                                max_val = value;
                         }
                     }
                     out[out_offset + row * out_w + col] = max_val;
@@ -124,6 +129,15 @@ public:
             return Status::error(std::format("node '{}': MaxPool window [{}, {}] does not fit in padded input {}",
                                              node.name, kernel[0], kernel[1], in.to_string()));
         }
+        const i64 ceil_mode = get_attr_or<i64>(node, "ceil_mode", 0);
+        const auto auto_pad = get_attr_or<std::string>(node, "auto_pad", "NOTSET");
+        const Ints dilations = get_attr_or<Ints>(node, "dilations", {1, 1});
+        if (ceil_mode != 0 || auto_pad != "NOTSET" || dilations != Ints{1, 1})
+        {
+            return Status::error(std::format(
+                "node '{}': MaxPool does not support ceil_mode = {}, auto_pad = '{}' or non-default dilations",
+                node.name, ceil_mode, auto_pad));
+        }
         return Status::ok_value();
     }
 
@@ -154,7 +168,6 @@ public:
 
 }  // namespace
 
-// the only way other files can create this compiler
 std::unique_ptr<OpCompiler> make_maxpool_compiler() {
     return std::make_unique<MaxPoolCompiler>();
 }

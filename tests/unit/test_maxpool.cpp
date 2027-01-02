@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "onnxcc/operators/maxpool.h"
@@ -75,6 +78,30 @@ TEST(MaxPool, RejectsAWindowLargerThanTheInput) {
     const Graph graph = make_graph({3, 3}, {0, 0, 0, 0});
     const TensorShapeMap shapes{{"x", TensorShape{{1, 1, 2, 2}}}};
     EXPECT_FALSE(make_maxpool_compiler()->validate(graph.nodes[0], graph, shapes).ok());
+}
+
+TEST(MaxPool, RejectsUnsupportedAttributes) {
+    const TensorShapeMap shapes{{"x", TensorShape{{1, 1, 4, 4}}}};
+    const auto compiler = make_maxpool_compiler();
+    const auto rejects = [&](const char* name, const Attribute& value) {
+        Graph graph = make_graph({2, 2}, {0, 0, 0, 0});
+        graph.nodes[0].attributes[name] = value;
+        return !compiler->validate(graph.nodes[0], graph, shapes).ok();
+    };
+    EXPECT_TRUE(rejects("ceil_mode", std::int64_t{1}));
+    EXPECT_TRUE(rejects("auto_pad", std::string{"SAME_UPPER"}));
+    EXPECT_TRUE(rejects("dilations", Ints{2, 2}));
+}
+
+TEST(MaxPool, KeepsNaN) {
+    const Graph graph = make_graph({2, 2}, {0, 0, 0, 0});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::vector<float> out = run(graph, TensorShape{{1, 1, 2, 4}},
+                                       {nan, 1, 2, nan,
+                                        3, 4, 5, 6},
+                                       {1, 1, 1, 2});
+    EXPECT_TRUE(std::isnan(out[0]));
+    EXPECT_TRUE(std::isnan(out[1]));
 }
 
 }  // namespace
