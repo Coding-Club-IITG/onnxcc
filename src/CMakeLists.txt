@@ -12,6 +12,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/ir/graph_analysis.cpp
     onnxcc/ir/graph_printer.cpp
     onnxcc/ir/graph_sort.cpp
+    onnxcc/ir/shape_propagation.cpp
     onnxcc/ir/tensor_shape.cpp
     onnxcc/memory/arena.cpp
     onnxcc/memory/tensor_view.cpp
