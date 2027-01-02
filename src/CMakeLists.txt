@@ -18,6 +18,7 @@ add_library(onnxcc_lib STATIC
     onnxcc/memory/memory_plan.cpp
     onnxcc/memory/tensor_view.cpp
     onnxcc/operators/builtin_ops.cpp
+    onnxcc/operators/matmul.cpp
     onnxcc/operators/op_registry.cpp
     onnxcc/parser/parser.cpp
     onnxcc/operators/relu.cpp
