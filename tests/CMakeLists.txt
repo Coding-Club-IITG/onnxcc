@@ -21,6 +21,7 @@ add_executable(unit_tests
     unit/test_status.cpp
     unit/test_parser.cpp
     unit/test_relu.cpp 
+    unit/test_inference_engine.cpp
     unit/test_matmul.cpp
     unit/golden_compare.cpp
     unit/test_golden_compare.cpp
@@ -74,6 +75,7 @@ file(GLOB_RECURSE ONNXCC_PUBLIC_HEADERS CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/src/onnxcc/ir/*.h
     ${CMAKE_SOURCE_DIR}/src/onnxcc/memory/*.h
     ${CMAKE_SOURCE_DIR}/src/onnxcc/operators/*.h
+    ${CMAKE_SOURCE_DIR}/src/onnxcc/engine/*.h
 )
 
 # create a dummy .cpp file and compile it to check
