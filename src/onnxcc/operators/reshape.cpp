@@ -41,7 +41,12 @@ namespace onnxcc
                 }
 
                 if (dim == 0)
+                {
+                    if (i >= input_shape.dims.size())
+                        return Status::error("Reshape: zero dimension index exceeds input rank");
+
                     output_shape.dims[i] = input_shape.dims[i];
+                }
                 else if (dim < 0)
                     return Status::error("Reshape: target shape contains an invalid negative dimension");
 
@@ -91,6 +96,10 @@ namespace onnxcc
             if (shape_tensor == nullptr)
             {
                 return Status::error("Reshape: shape input must be a constant initializer");
+            }
+            if (shape_tensor->dtype != DataType::INT64)
+            {
+                return Status::error("Reshape: shape input must have INT64 dtype");
             }
 
             const std::size_t num_dims = shape_tensor->data.size() / sizeof(std::int64_t);
