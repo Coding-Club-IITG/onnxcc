@@ -17,6 +17,7 @@ add_executable(unit_tests
     unit/test_test_graph_builder.cpp
     unit/test_op_registry.cpp
     unit/test_tensor_view.cpp
+    unit/test_memory_plan.cpp
     unit/test_status.cpp
     unit/test_parser.cpp
     unit/test_relu.cpp 
