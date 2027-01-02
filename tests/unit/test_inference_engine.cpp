@@ -38,6 +38,24 @@ TEST_F(InferenceEngineTest, RunsASingleRelu) {
     ASSERT_EQ(output, expected_output);
 }
 
+TEST_F(InferenceEngineTest, RunsMatMulWithAWeight) {
+    Graph graph = TestGraphBuilder()
+                    .add_input("x", DataType::FLOAT32, {1, 3})
+                    .add_initializer("w", {3, 2},
+std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f})
+                    .add_node("MatMul", {"x", "w"}, {"y"})
+                    .add_output("y", DataType::FLOAT32, {1, 2})
+                    .build();
+    const Status status = InferenceEngine::initialize(std::move(graph), registry, engine);
+    ASSERT_TRUE(status.ok()) << status.message();
+    std::vector<float> input = {1.0f, 2.0f, 3.0f};
+    ASSERT_TRUE(engine->run(input, output).ok());
+
+    // 1*1 + 2*3 + 3*5 = 22 and 1*2 + 2*4 + 3*6 = 28
+    std::vector<float> expected_output = {22.0f, 28.0f};
+    ASSERT_EQ(output, expected_output);
+}
+
 TEST_F(InferenceEngineTest, NodesInWrongOrder) {
     Graph graph = TestGraphBuilder()
                     .add_input("x", DataType::FLOAT32, {1, 3})
